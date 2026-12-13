@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -14,6 +15,9 @@ import (
 
 	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
+
+// webClient calls the hastebin and translate services. Its timeout keeps a hanging service from swallowing the reply.
+var webClient = &http.Client{Timeout: 10 * time.Second}
 
 var utilityCommand = discord.SlashCommandCreate{
 	Name:        "utility",
@@ -41,18 +45,25 @@ func (c *commands) OnHastebin(data discord.SlashCommandInteractionData, e *handl
 	if base == "" {
 		base = "https://hastebin.com"
 	}
-	response, err := http.Post(base+"/documents", "text/plain", strings.NewReader(data.String("text")))
+	// The upload can take longer than the three seconds Discord waits for a reply.
+	if err := e.DeferCreateMessage(false); err != nil {
+		return err
+	}
+	response, err := webClient.Post(base+"/documents", "text/plain", strings.NewReader(data.String("text")))
 	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to upload the text", err))
+		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to upload the text", err))
+		return err
 	}
 	defer response.Body.Close()
 	var body struct {
 		Key string `json:"key"`
 	}
-	if err := json.NewDecoder(response.Body).Decode(&body); err != nil || body.Key == "" {
-		return e.CreateMessage(ui.CreateError("Hastebin did not return a key"))
+	if err = json.NewDecoder(response.Body).Decode(&body); err != nil || body.Key == "" {
+		_, err = e.UpdateInteractionResponse(ui.UpdateError("Hastebin did not return a key"))
+		return err
 	}
-	return e.CreateMessage(ui.Create(base + "/" + body.Key))
+	_, err = e.UpdateInteractionResponse(ui.Update(base + "/" + body.Key))
+	return err
 }
 
 func (c *commands) OnTranslate(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -61,20 +72,28 @@ func (c *commands) OnTranslate(data discord.SlashCommandInteractionData, e *hand
 		from = "auto"
 	}
 	endpoint := fmt.Sprintf("https://translate.google.com/translate_a/single?client=gtx&sl=%s&tl=%s&dt=t&q=%s&ie=UTF-8&oe=UTF-8", url.QueryEscape(from), url.QueryEscape(data.String("to")), url.QueryEscape(data.String("text")))
-	response, err := http.Get(endpoint)
+	// The translation can take longer than the three seconds Discord waits for a reply.
+	if err := e.DeferCreateMessage(false); err != nil {
+		return err
+	}
+	response, err := webClient.Get(endpoint)
 	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to translate that text", err))
+		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to translate that text", err))
+		return err
 	}
 	defer response.Body.Close()
 	payload, err := io.ReadAll(response.Body)
 	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to read the translation", err))
+		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to read the translation", err))
+		return err
 	}
 	text := googleTranslation(payload)
 	if text == "" {
-		return e.CreateMessage(ui.CreateError("No translation was returned"))
+		_, err = e.UpdateInteractionResponse(ui.UpdateError("No translation was returned"))
+		return err
 	}
-	return e.CreateMessage(ui.Create(text))
+	_, err = e.UpdateInteractionResponse(ui.Update(text))
+	return err
 }
 
 func googleTranslation(payload []byte) string {
@@ -121,7 +140,7 @@ func (c *commands) OnStealEmote(data discord.SlashCommandInteractionData, e *han
 	if imageURL == "" {
 		return e.CreateMessage(ui.CreateError("Provide an emote, an emote id, or a URL"))
 	}
-	response, err := http.Get(imageURL)
+	response, err := webClient.Get(imageURL)
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to download that emote", err))
 	}

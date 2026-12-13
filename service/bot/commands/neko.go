@@ -3,7 +3,6 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -116,7 +115,7 @@ func splitNeko(value string) [3]string {
 }
 
 func fetchNeko(rating string, name string, kind string) (string, error) {
-	response, err := http.Get(fmt.Sprintf("https://purrbot.site/api/img/%s/%s/%s", rating, name, kind))
+	response, err := webClient.Get(fmt.Sprintf("https://purrbot.site/api/img/%s/%s/%s", rating, name, kind))
 	if err != nil {
 		return "", err
 	}
