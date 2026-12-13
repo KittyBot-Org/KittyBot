@@ -18,6 +18,7 @@ import (
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/lavaqueue-plugin"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -516,7 +517,14 @@ func (b *Bot) dashboardUsers(w http.ResponseWriter, r *http.Request) {
 	var after snowflake.ID
 	for len(members) < maxDashboardMembers {
 		page, err := b.Discord.Rest.GetMembers(guildID, 1000, after)
+		if rest.IsJSONErrorCode(err, rest.JSONErrorCodeMissingAccess) {
+			// Without the intent there is no member list. The website only uses it for the ignored users picker,
+			// but loads the whole page at once, so answer with no users instead of failing it.
+			writeJSON(w, http.StatusOK, map[string]any{"users": []any{}})
+			return
+		}
 		if err != nil {
+			slog.Error("failed to load dashboard users", slog.String("guild_id", guildID.String()), tint.Err(err))
 			writeError(w, http.StatusBadGateway, "Failed to load users")
 			return
 		}
