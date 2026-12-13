@@ -1,0 +1,119 @@
+package ui
+
+import (
+	"embed"
+	"fmt"
+	"log/slog"
+	"path"
+	"strings"
+	"sync"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+)
+
+//go:embed emojis/*.png
+var emojiFiles embed.FS
+
+// Names of the application emojis in emojis/, which SyncEmojis uploads.
+// They are solid KittyBot brand color, for message text and secondary buttons.
+const (
+	// emojiPrefix marks the application emojis SyncEmojis manages. Any of them without an embedded file are deleted.
+	emojiPrefix = "kb_"
+
+	IconPrevious  = "kb_i_previous"
+	IconPlay      = "kb_i_play"
+	IconPause     = "kb_i_pause"
+	IconStop      = "kb_i_stop"
+	IconAdd       = "kb_i_add"
+	IconNext      = "kb_i_next"
+	IconSeek      = "kb_i_seek"
+	IconVolume    = "kb_i_volume"
+	IconFilter    = "kb_i_filter"
+	IconRepeat    = "kb_i_repeat"
+	IconRepeatOne = "kb_i_repeat_one"
+	IconShuffle   = "kb_i_shuffle"
+	IconClear     = "kb_i_clear"
+	IconLike      = "kb_i_like"
+	IconUnlike    = "kb_i_unlike"
+	IconBell      = "kb_i_bell"
+	IconKnob      = "kb_i_knob"
+)
+
+// Icon returns the application emoji with the given name as message markup.
+func Icon(name string) string {
+	emoji := Emoji(name)
+	return fmt.Sprintf("<:%s:%s>", emoji.Name, emoji.ID)
+}
+
+var (
+	emojisMu sync.RWMutex
+	emojis   = map[string]snowflake.ID{}
+)
+
+// Emoji returns the application emoji with the given name. SyncEmojis must have run first.
+func Emoji(name string) discord.ComponentEmoji {
+	emojisMu.RLock()
+	defer emojisMu.RUnlock()
+
+	return discord.ComponentEmoji{ID: emojis[name], Name: name}
+}
+
+// SyncEmojis uploads the embedded emojis the application doesn't have yet and remembers all their IDs.
+func SyncEmojis(client rest.Applications, applicationID snowflake.ID) error {
+	existing, err := client.GetApplicationEmojis(applicationID)
+	if err != nil {
+		return fmt.Errorf("get application emojis: %w", err)
+	}
+	ids := make(map[string]snowflake.ID, len(existing))
+	for _, emoji := range existing {
+		ids[emoji.Name] = emoji.ID
+	}
+
+	files, err := emojiFiles.ReadDir("emojis")
+	if err != nil {
+		return err
+	}
+	embedded := make(map[string]struct{}, len(files))
+	for _, file := range files {
+		embedded[strings.TrimSuffix(file.Name(), path.Ext(file.Name()))] = struct{}{}
+	}
+
+	// Remove our emojis that were dropped or renamed, so they don't count against the application's emoji limit.
+	for name, id := range ids {
+		if _, ok := embedded[name]; ok || !strings.HasPrefix(name, emojiPrefix) {
+			continue
+		}
+		if err = client.DeleteApplicationEmoji(applicationID, id); err != nil {
+			return fmt.Errorf("delete application emoji %s: %w", name, err)
+		}
+		slog.Info("deleted application emoji", slog.String("name", name), slog.String("id", id.String()))
+		delete(ids, name)
+	}
+
+	for _, file := range files {
+		name := strings.TrimSuffix(file.Name(), path.Ext(file.Name()))
+		if _, ok := ids[name]; ok {
+			continue
+		}
+		data, err := emojiFiles.ReadFile("emojis/" + file.Name())
+		if err != nil {
+			return err
+		}
+		emoji, err := client.CreateApplicationEmoji(applicationID, discord.EmojiCreate{
+			Name:  name,
+			Image: *discord.NewIconRaw(discord.IconTypePNG, data),
+		})
+		if err != nil {
+			return fmt.Errorf("create application emoji %s: %w", name, err)
+		}
+		slog.Info("created application emoji", slog.String("name", name), slog.String("id", emoji.ID.String()))
+		ids[name] = emoji.ID
+	}
+
+	emojisMu.Lock()
+	emojis = ids
+	emojisMu.Unlock()
+	return nil
+}

@@ -1,8 +1,5 @@
-.history/
-.gradle/
 .idea/
-build/
-out/
-config.json
-.idea
-gradle.properties
+config.toml
+config.gateway.toml
+go.work
+go.work.sum

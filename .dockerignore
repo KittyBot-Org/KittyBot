@@ -1,0 +1,8 @@
+.git
+.github
+**/*.md
+**/*_test.go
+config.toml
+config.example.toml
+config.gateway.toml
+config.gateway.example.toml

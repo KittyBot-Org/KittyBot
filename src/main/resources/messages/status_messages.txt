@@ -1,7 +1,0 @@
-watching you 👀
-watching ${total_guilds} guilds 👀
-watching ${total_users} users 👀
-playing with new slash commands
-playing JDA
-watching JDA
-watching Discord
