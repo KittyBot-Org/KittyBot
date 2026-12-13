@@ -82,23 +82,14 @@ jobs:
       - build
     runs-on: ubuntu-latest
     env:
+      # One Watchtower update URL for the bot and the gateway, e.g. /v1/update?image=<bot image>,<gateway image>
       DEPLOY_URL: ${{ secrets.DEPLOY_URL }}
-      GATEWAY_DEPLOY_URL: ${{ secrets.GATEWAY_DEPLOY_URL }}
     steps:
       - name: Deploy
         if: env.DEPLOY_URL != ''
         uses: fjogeleit/http-request-action@v2
         with:
           url: ${{ env.DEPLOY_URL }}
-          method: "POST"
-          timeout: 60000
-          customHeaders: '{"Authorization": "Bearer ${{ secrets.DEPLOY_TOKEN }}"}'
-
-      - name: Deploy gateway
-        if: env.GATEWAY_DEPLOY_URL != ''
-        uses: fjogeleit/http-request-action@v2
-        with:
-          url: ${{ env.GATEWAY_DEPLOY_URL }}
           method: "POST"
           timeout: 60000
           customHeaders: '{"Authorization": "Bearer ${{ secrets.DEPLOY_TOKEN }}"}'
