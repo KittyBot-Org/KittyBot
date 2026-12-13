@@ -34,6 +34,9 @@ func (b *Bot) startDashboard() {
 	if b.Config.Dashboard.Port <= 0 {
 		return
 	}
+	if b.Config.Bot.Secret == "" {
+		slog.Warn("dashboard login is disabled, bot.secret is not set")
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health_check", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("alive"))
@@ -257,11 +260,13 @@ func (b *Bot) dashboardLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := b.Discord.Rest.GetAccessToken(b.Discord.ApplicationID, b.Config.Bot.Secret, body.Code, b.Config.Dashboard.RedirectURL)
 	if err != nil {
+		slog.Error("failed to exchange dashboard login code", tint.Err(err))
 		writeError(w, http.StatusBadRequest, "Don't spam login")
 		return
 	}
 	user, err := b.Discord.Rest.GetCurrentUser(token.AccessToken)
 	if err != nil {
+		slog.Error("failed to load dashboard login user", tint.Err(err))
 		writeError(w, http.StatusForbidden, "Could not login")
 		return
 	}
@@ -271,6 +276,7 @@ func (b *Bot) dashboardLogin(w http.ResponseWriter, r *http.Request) {
 		RefreshToken: token.RefreshToken,
 		Expiration:   pgtype.Timestamp{Time: time.Now().Add(token.ExpiresIn), Valid: true},
 	}); err != nil {
+		slog.Error("failed to store dashboard session", tint.Err(err))
 		writeError(w, http.StatusForbidden, "Could not login")
 		return
 	}
