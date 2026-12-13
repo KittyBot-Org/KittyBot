@@ -1,11 +1,13 @@
 package commands
 
 import (
+	"errors"
 	"log/slog"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/handler/middleware"
+	"github.com/jackc/pgx/v5"
 	"github.com/topi314/tint"
 
 	"github.com/kittybot-org/kittybotgo/service/bot"
@@ -37,7 +39,7 @@ func New(b *bot.Bot) handler.Router {
 
 	router := handler.New()
 	router.Error(onInteractionError)
-	router.NotFound(onInteractionNotFound)
+	router.NotFound(cmds.onInteractionNotFound)
 	router.Use(middleware.Go)
 	router.SlashCommand("/ping", cmds.OnPing)
 	router.Route("/music", func(r handler.Router) {
@@ -204,11 +206,20 @@ func onInteractionError(e *handler.InteractionEvent, err error) {
 	slog.Error("error handling interaction", attrs...)
 }
 
-// onInteractionNotFound logs interactions without a matching route and tells the user instead of letting them time out.
-func onInteractionNotFound(e *handler.InteractionEvent) error {
+// onInteractionNotFound answers published tags, which are guild commands without a route of their own.
+// Other interactions without a matching route are logged, and the user is told instead of letting them time out.
+func (c *commands) onInteractionNotFound(e *handler.InteractionEvent) error {
 	var route string
 	switch i := e.Interaction.(type) {
 	case discord.ApplicationCommandInteraction:
+		if tag, err := c.Database.GetTagByCommandID(e.Ctx, int64(i.Data.CommandID())); err == nil && tag.CommandID > 0 {
+			return e.Respond(discord.InteractionResponseTypeCreateMessage, discord.MessageCreate{
+				Content:         tag.Content,
+				AllowedMentions: &discord.AllowedMentions{},
+			})
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			slog.Error("failed to load published tag", slog.String("command_id", i.Data.CommandID().String()), tint.Err(err))
+		}
 		route = i.Data.CommandName()
 		if data, ok := i.Data.(discord.SlashCommandInteractionData); ok {
 			route = data.CommandPath()

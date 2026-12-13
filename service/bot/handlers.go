@@ -31,8 +31,6 @@ func (b *Bot) OnDiscordEvent(event bot.Event) {
 		b.onMemberLeave(e)
 	case *events.GuildMemberUpdate:
 		b.onMemberUpdate(e)
-	case *events.InteractionCreate:
-		b.onPublishedTag(e)
 	}
 }
 
