@@ -51,3 +51,20 @@ WHERE id = $1;
 SELECT id, name, guild_id, user_id, content, created_at, updated_at, command_id
 FROM guild_tags
 WHERE command_id = $1;
+
+-- name: EditTagByID :one
+UPDATE guild_tags
+SET name       = $3,
+    content    = $4,
+    user_id    = $5,
+    updated_at = NOW()
+WHERE guild_id = $1
+  AND id = $2
+RETURNING command_id;
+
+-- name: DeleteTagByID :one
+DELETE
+FROM guild_tags
+WHERE guild_id = $1
+  AND id = $2
+RETURNING command_id;

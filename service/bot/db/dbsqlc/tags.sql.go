@@ -62,6 +62,58 @@ func (q *Queries) DeleteTag(ctx context.Context, arg DeleteTagParams) (GuildTag,
 	return i, err
 }
 
+const deleteTagByID = `-- name: DeleteTagByID :one
+DELETE
+FROM guild_tags
+WHERE guild_id = $1
+  AND id = $2
+RETURNING command_id
+`
+
+type DeleteTagByIDParams struct {
+	GuildID int64
+	ID      int64
+}
+
+func (q *Queries) DeleteTagByID(ctx context.Context, arg DeleteTagByIDParams) (int64, error) {
+	row := q.db.QueryRow(ctx, deleteTagByID, arg.GuildID, arg.ID)
+	var command_id int64
+	err := row.Scan(&command_id)
+	return command_id, err
+}
+
+const editTagByID = `-- name: EditTagByID :one
+UPDATE guild_tags
+SET name       = $3,
+    content    = $4,
+    user_id    = $5,
+    updated_at = NOW()
+WHERE guild_id = $1
+  AND id = $2
+RETURNING command_id
+`
+
+type EditTagByIDParams struct {
+	GuildID int64
+	ID      int64
+	Name    string
+	Content string
+	UserID  int64
+}
+
+func (q *Queries) EditTagByID(ctx context.Context, arg EditTagByIDParams) (int64, error) {
+	row := q.db.QueryRow(ctx, editTagByID,
+		arg.GuildID,
+		arg.ID,
+		arg.Name,
+		arg.Content,
+		arg.UserID,
+	)
+	var command_id int64
+	err := row.Scan(&command_id)
+	return command_id, err
+}
+
 const getTag = `-- name: GetTag :one
 SELECT id, name, guild_id, user_id, content, created_at, updated_at, command_id
 FROM guild_tags

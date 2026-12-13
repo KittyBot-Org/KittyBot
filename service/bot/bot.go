@@ -105,9 +105,13 @@ type Bot struct {
 
 	stateMu sync.Mutex
 	states  map[string]time.Time
+
+	// commands are the application commands the bot registers, which the dashboard lists.
+	commands []discord.ApplicationCommandCreate
 }
 
 func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
+	b.commands = commands
 	if b.Config.Bot.SyncCommands {
 		if err := handler.SyncCommands(b.Discord, commands, b.Config.Bot.GuildIDs); err != nil {
 			slog.Error("failed to sync commands", tint.Err(err))

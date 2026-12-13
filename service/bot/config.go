@@ -67,6 +67,8 @@ type DashboardConfig struct {
 	BotInviteURL  string `toml:"bot_invite_url"`
 	PrivacyURL    string `toml:"privacy_url"`
 	VoteURL       string `toml:"vote_url"`
+	// VoteTokens holds the Authorization header each bot list sends with its vote webhooks, by bot list name like top_gg.
+	VoteTokens map[string]string `toml:"vote_tokens"`
 }
 
 func (c DashboardConfig) String() string {

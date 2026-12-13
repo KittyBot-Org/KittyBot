@@ -16,11 +16,12 @@ DELETE
 FROM sessions
 WHERE user_id = $1;
 
--- name: UpsertVote :exec
+-- name: AddVote :exec
+-- Adds duration to the vote, counting from now if the last vote already ran out.
 INSERT INTO voters (user_id, vote_expiry)
-VALUES ($1, $2)
+VALUES ($1, NOW() + sqlc.arg(duration)::interval)
 ON CONFLICT (user_id) DO UPDATE
-    SET vote_expiry = EXCLUDED.vote_expiry;
+    SET vote_expiry = GREATEST(voters.vote_expiry, NOW()) + sqlc.arg(duration)::interval;
 
 -- name: VoteExpiry :one
 SELECT vote_expiry

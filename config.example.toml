@@ -42,6 +42,10 @@ support_invite = 'https://discord.gg/sD3ABd5'
 bot_invite_url = 'https://discord.com/oauth2/authorize?client_id=0&scope=bot+applications.commands'
 privacy_url = 'https://kittybot.de/privacy'
 vote_url = 'https://top.gg/bot/0/vote'
+# Authorization header each bot list sends with its vote webhook to /webhooks/votes/<name>. Bot lists without a token are refused.
+# [dashboard.vote_tokens]
+# top_gg = ''
+# discord_bot_list_com = ''
 
 [[nodes]]
 name = 'node1'
