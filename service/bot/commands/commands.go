@@ -41,6 +41,7 @@ func New(b *bot.Bot) handler.Router {
 	router.Error(onInteractionError)
 	router.NotFound(cmds.onInteractionNotFound)
 	router.Use(middleware.Go)
+	router.Use(autoDefer)
 	router.SlashCommand("/ping", cmds.OnPing)
 	router.Route("/music", func(r handler.Router) {
 		r.SlashCommand("/play", cmds.OnPlayerPlay)
