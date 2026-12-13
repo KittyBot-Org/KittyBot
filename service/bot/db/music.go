@@ -8,7 +8,7 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
 )
 
 func (d *DB) LoadPlaylist(ctx context.Context, playlistID int64) (dbsqlc.GetPlaylistRow, []lavalink.Track, error) {

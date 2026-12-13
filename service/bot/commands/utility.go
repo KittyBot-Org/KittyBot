@@ -13,7 +13,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 // webClient calls the hastebin and translate services. Its timeout keeps a hanging service from swallowing the reply.

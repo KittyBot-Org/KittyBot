@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 func (b *Bot) scheduleNotifications() {

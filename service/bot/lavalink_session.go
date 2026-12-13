@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
 )
 
 // lavalinkResumeTimeout is how long Lavalink keeps a session and its players alive after the bot disconnects.

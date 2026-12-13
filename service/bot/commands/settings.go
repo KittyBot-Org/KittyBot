@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 var settingsCommand = discord.SlashCommandCreate{

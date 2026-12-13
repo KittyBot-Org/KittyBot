@@ -12,7 +12,7 @@ import (
 	"github.com/disgoorg/json"
 	"github.com/disgoorg/lavaqueue-plugin"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 var bassBoostLevels = map[string]*lavalink.Equalizer{

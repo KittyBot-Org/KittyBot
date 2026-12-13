@@ -7,9 +7,9 @@ import (
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/kittybot-org/kittybotgo/internal/log"
-	"github.com/kittybot-org/kittybotgo/internal/otel"
-	"github.com/kittybot-org/kittybotgo/service/bot/db"
+	"github.com/kittybot-org/kittybot/internal/log"
+	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/service/bot/db"
 )
 
 type Config struct {

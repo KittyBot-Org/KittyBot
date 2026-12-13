@@ -10,9 +10,9 @@ import (
 	"github.com/disgoorg/json"
 	"github.com/disgoorg/lavaqueue-plugin"
 
-	"github.com/kittybot-org/kittybotgo/service/bot"
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 var playlistsCommand = discord.SlashCommandCreate{

@@ -22,7 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-const Scope = "github.com/kittybot-org/kittybotgo"
+const Scope = "github.com/kittybot-org/kittybot"
 
 type Config struct {
 	InstanceID string       `toml:"instance_id"`
@@ -59,7 +59,7 @@ func Setup(service, version string, cfg Config) (func(context.Context) error, er
 
 	attrs := []attribute.KeyValue{
 		semconv.ServiceName(service),
-		semconv.ServiceNamespace("github.com/kittybot-org/kittybotgo"),
+		semconv.ServiceNamespace("github.com/kittybot-org/kittybot"),
 		semconv.ServiceVersion(version),
 	}
 	if cfg.InstanceID != "" {

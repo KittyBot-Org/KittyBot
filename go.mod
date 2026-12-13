@@ -1,4 +1,4 @@
-module github.com/kittybot-org/kittybotgo
+module github.com/kittybot-org/kittybot
 
 go 1.27.4
 

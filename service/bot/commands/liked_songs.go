@@ -12,8 +12,8 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 // trackRegex matches the first markdown link of a formatted track, which links the track itself.

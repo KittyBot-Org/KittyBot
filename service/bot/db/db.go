@@ -15,7 +15,7 @@ import (
 	"github.com/topi314/gomigrate"
 	"github.com/topi314/gomigrate/drivers/postgres"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
 )
 
 //go:embed migrations/*.sql

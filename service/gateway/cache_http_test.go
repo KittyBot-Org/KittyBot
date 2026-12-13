@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/kittybot-org/kittybotgo/internal/cacheclient"
+	"github.com/kittybot-org/kittybot/internal/cacheclient"
 )
 
 func TestCacheHTTP(t *testing.T) {

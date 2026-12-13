@@ -11,8 +11,8 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 var commandNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)

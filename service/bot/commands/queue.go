@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/lavaqueue-plugin"
 	"go.gopad.dev/fuzzysearch/fuzzy"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 var queueCommand = discord.SlashCommandCreate{

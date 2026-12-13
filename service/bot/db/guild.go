@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
 )
 
 func (d *DB) SetGuildColumn(ctx context.Context, guildID int64, column string, value any) error {

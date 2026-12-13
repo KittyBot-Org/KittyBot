@@ -15,8 +15,8 @@ import (
 	"github.com/topi314/tint"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/kittybot-org/kittybotgo/internal/gatewaywire"
-	"github.com/kittybot-org/kittybotgo/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/gatewaywire"
+	"github.com/kittybot-org/kittybot/internal/otel"
 )
 
 func newRemoteGateway(natsURL string) (*remoteGateway, error) {

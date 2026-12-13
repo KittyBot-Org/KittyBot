@@ -11,8 +11,8 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/kittybot-org/kittybotgo/service/bot"
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 // isNotFound reports whether err is a Lavalink 404, which lavaqueue returns for an empty queue or history.

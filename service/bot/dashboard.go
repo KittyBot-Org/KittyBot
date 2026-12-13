@@ -25,8 +25,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybotgo/internal/otel"
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
 )
 
 // The dashboard API mirrors the routes and responses of the Java KittyBot backend, so the website works against either.

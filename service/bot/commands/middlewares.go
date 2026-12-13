@@ -6,8 +6,8 @@ import (
 	"github.com/disgoorg/json/v2"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/kittybot-org/kittybotgo/service/bot"
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 func (c *commands) OnHasPlayer(next handler.Handler) handler.Handler {

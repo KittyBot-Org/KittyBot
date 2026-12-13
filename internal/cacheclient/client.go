@@ -15,7 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybotgo/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/otel"
 )
 
 // Client reads the gateway cache over HTTP. Writes are ignored because the gateway already applied the event.

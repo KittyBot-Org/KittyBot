@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kittybot-org/kittybotgo/internal/log"
-	"github.com/kittybot-org/kittybotgo/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/log"
+	"github.com/kittybot-org/kittybot/internal/otel"
 )
 
 type Config struct {

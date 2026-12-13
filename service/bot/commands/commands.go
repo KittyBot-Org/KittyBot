@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybotgo/service/bot"
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 var Commands = []discord.ApplicationCommandCreate{

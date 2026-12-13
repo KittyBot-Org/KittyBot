@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/lavaqueue-plugin"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 func (c *commands) OnPlayerForward(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {

@@ -19,8 +19,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/kittybot-org/kittybotgo/internal/gatewaywire"
-	"github.com/kittybot-org/kittybotgo/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/gatewaywire"
+	"github.com/kittybot-org/kittybot/internal/otel"
 )
 
 // Gateway owns the Discord shards, the memory cache, and the HTTP cache API.

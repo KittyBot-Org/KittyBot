@@ -12,10 +12,10 @@ import (
 
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybotgo/internal/config"
-	"github.com/kittybot-org/kittybotgo/internal/log"
-	"github.com/kittybot-org/kittybotgo/internal/otel"
-	"github.com/kittybot-org/kittybotgo/service/gateway"
+	"github.com/kittybot-org/kittybot/internal/config"
+	"github.com/kittybot-org/kittybot/internal/log"
+	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/service/gateway"
 )
 
 func main() {

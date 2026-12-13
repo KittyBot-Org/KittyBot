@@ -19,11 +19,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybotgo/internal/cacheclient"
-	"github.com/kittybot-org/kittybotgo/internal/otel"
-	"github.com/kittybot-org/kittybotgo/service/bot/db"
-	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
-	"github.com/kittybot-org/kittybotgo/service/bot/ui"
+	"github.com/kittybot-org/kittybot/internal/cacheclient"
+	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/service/bot/db"
+	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 func New(cfg Config, version string, commit string) (*Bot, error) {
