@@ -233,6 +233,7 @@ var playerActions = map[botwire.PlayerAction]bool{
 	botwire.ActionLike:            true,
 	botwire.ActionProposalApprove: true,
 	botwire.ActionProposalDeny:    true,
+	botwire.ActionProposalMute:    true,
 	botwire.ActionDJMode:          true,
 }
 

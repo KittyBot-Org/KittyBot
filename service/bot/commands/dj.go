@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
+	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -18,13 +20,34 @@ import (
 type gate int
 
 const (
-	// gateNone lets everyone use it, like showing the queue or adding songs.
+	// gateNone lets everyone use it, like showing the queue. Adding songs asks a DJ by itself, once it
+	// knows the songs, see proposeTracks.
 	gateNone gate = iota
 	// gatePropose makes it a proposal for non-DJs while DJ mode applies.
 	gatePropose
 	// gateDJOnly keeps it for DJs while DJ mode applies, for what can't be proposed, like filters.
 	gateDJOnly
 )
+
+// proposableCommands are the slash commands, by path, that become a proposal for non-DJs while DJ mode applies.
+var proposableCommands = []string{
+	"/play",
+	"/playlists/play",
+	"/player/pause",
+	"/player/resume",
+	"/player/stop",
+	"/player/skip",
+	"/player/previous",
+	"/player/volume",
+	"/player/seek",
+	"/player/forward",
+	"/player/rewind",
+	"/queue/clear",
+	"/queue/remove",
+	"/queue/shuffle",
+	"/queue/repeat",
+	"/queue/clear-history",
+}
 
 // controlOf tells what DJ mode does to an interaction of the /player, /filter and /queue routes, and for proposals
 // the player command it stands for.
@@ -147,7 +170,7 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 }
 
 // OnDJMode lets DJs, and everyone while DJ mode doesn't apply, control the music right away. While it applies,
-// what non-DJs do becomes a proposal posted in the channel, which a DJ approves or denies.
+// what non-DJs do becomes a proposal, which the reply asks a DJ to approve or deny.
 // Either way only people in the bot's voice channel may change the music, DJs included.
 func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
 	return func(e *handler.InteractionEvent) error {
@@ -172,18 +195,50 @@ func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
 			return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalError(err))
 		}
 
-		proposal, created, err := c.Propose(e.Ctx, command, e.Channel().ID())
-		if err != nil {
-			return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalError(err))
-		}
-		text := ui.Icon(ui.IconBell) + " A DJ is listening, so I asked them to approve that you want to " + proposal.Description + "."
-		if !created {
-			text = ui.Icon(ui.IconBell) + " Someone asked a DJ to " + proposal.Description + " already."
-		}
-		message := ui.Create(text)
-		message.Flags = message.Flags.Add(discord.MessageFlagEphemeral)
-		return e.Respond(discord.InteractionResponseTypeCreateMessage, message)
+		proposal, created, err := c.Propose(e.Ctx, command, bot.Ask{Token: e.Token()})
+		return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalReply(proposal, created, err))
 	}
+}
+
+// proposalReply is the reply to an interaction that proposed something: the question to the DJs itself, or, for the
+// user alone, that they were asked already.
+func proposalReply(proposal botwire.Proposal, created bool, err error) discord.MessageCreate {
+	if err != nil {
+		return proposalError(err)
+	}
+	if created {
+		return bot.ProposalMessage(proposal)
+	}
+	message := ui.Create(ui.Icon(ui.IconBell) + " Someone asked a DJ to " + proposal.Description + " already.")
+	message.Flags = message.Flags.Add(discord.MessageFlagEphemeral)
+	return message
+}
+
+// mayControl reports whether the member may change the music right away, see bot.Bot.MayControl.
+func (c *commands) mayControl(ctx context.Context, guildID snowflake.ID, member *discord.ResolvedMember) bool {
+	roleIDs, permissions := memberOf(member)
+	return c.MayControl(ctx, guildID, roleIDs, permissions)
+}
+
+// proposeTracks asks a DJ whether the interaction's user may add tracks, for when mayControl says they can't
+// themselves. It returns the reply to the interaction. source describes where the tracks came from.
+func (c *commands) proposeTracks(ctx context.Context, interaction discord.Interaction, tracks []lavalink.Track, source string) discord.MessageCreate {
+	proposal, created, err := c.ProposeTracks(ctx, *interaction.GuildID(), interaction.User().ID, bot.Ask{Token: interaction.Token()}, tracks, source)
+	return proposalReply(proposal, created, err)
+}
+
+// replyDeferred shows a reply in place of a deferred one. The deferred one can't turn ephemeral, so an ephemeral reply
+// replaces it.
+func replyDeferred(e *handler.CommandEvent, message discord.MessageCreate) error {
+	if message.Flags.Has(discord.MessageFlagEphemeral) {
+		_ = e.DeleteInteractionResponse()
+		_, err := e.CreateFollowupMessage(message)
+		return err
+	}
+	update := ui.UpdateComponents(message.Components...)
+	update.AllowedMentions = message.AllowedMentions
+	_, err := e.UpdateInteractionResponse(update)
+	return err
 }
 
 // proposalError is the reply for a proposal that couldn't be made.
@@ -209,8 +264,7 @@ func (c *commands) OnProposalDecision(e *handler.ComponentEvent) error {
 	if err = c.CheckVoice(*e.GuildID(), e.User().ID); err != nil {
 		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
-	approve := e.Vars["decision"] == "approve"
-	decision, err := c.DecideProposal(e.Ctx, *e.GuildID(), e.Vars["id"], e.User().ID, approve, false)
+	decision, err := c.DecideProposal(e.Ctx, *e.GuildID(), e.Vars["id"], e.User().ID, bot.Verdict(e.Vars["decision"]), false)
 	if decision.Proposal.ID == "" {
 		// Nothing was decided, like for a proposal that expired.
 		return e.CreateMessage(proposalError(err))

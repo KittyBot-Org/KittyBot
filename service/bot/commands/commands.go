@@ -45,7 +45,7 @@ func New(b *bot.Bot) handler.Router {
 	router.Error(onInteractionError)
 	router.NotFound(cmds.onInteractionNotFound)
 	router.Use(middleware.Go)
-	router.Use(ephemeralReplies)
+	router.Use(cmds.ephemeralReplies)
 	router.Use(autoDefer)
 	router.Use(cmds.notifyPlayer)
 	router.SlashCommand("/play", cmds.OnPlayerPlay)

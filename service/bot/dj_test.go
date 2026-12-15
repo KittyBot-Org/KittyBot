@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgolink/v4/disgolink"
+	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
@@ -121,7 +123,7 @@ func TestProposalStoreDedup(t *testing.T) {
 	if _, created, _ = store.add(testProposal(2, 10, "skip"), now); !created {
 		t.Fatal("expected a proposal in another guild")
 	}
-	if _, created, _ = store.add(testProposal(1, 10, "pause"), now); !created {
+	if _, created, _ = store.add(testProposal(1, 12, "pause"), now); !created {
 		t.Fatal("expected a different proposal")
 	}
 	if list := store.list(1, now); len(list) != 2 {
@@ -138,11 +140,11 @@ func TestProposalStoreLimit(t *testing.T) {
 	var store proposalStore
 	now := time.Now()
 	for i := range maxProposals {
-		if _, _, err := store.add(testProposal(1, 10, string(rune('a'+i))), now); err != nil {
+		if _, _, err := store.add(testProposal(1, snowflake.ID(10+i), string(rune('a'+i))), now); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := store.add(testProposal(1, 10, "one too many"), now); err != errTooManyProposals {
+	if _, _, err := store.add(testProposal(1, 99, "one too many"), now); err != errTooManyProposals {
 		t.Fatalf("err = %v, want too many", err)
 	}
 	// Expired ones don't count.
@@ -199,5 +201,121 @@ func TestProposalStoreSweep(t *testing.T) {
 	}
 	if list := store.list(1, now); len(list) != 0 {
 		t.Fatalf("list after drop = %#v", list)
+	}
+}
+
+func TestProposeTracks(t *testing.T) {
+	song := func(encoded string, title string) lavalink.Track {
+		return lavalink.Track{Encoded: encoded, Info: lavalink.TrackInfo{Title: title}}
+	}
+	if got, want := describeTracks([]lavalink.Track{song("a", "A")}, " from playlist `x`"), "add A to the queue"; got != want {
+		t.Errorf("one song = %q, want %q", got, want)
+	}
+	if got, want := describeTracks([]lavalink.Track{song("a", "A"), song("b", "B")}, " from playlist `x`"), "add 2 songs from playlist x to the queue"; got != want {
+		t.Errorf("a playlist = %q, want %q", got, want)
+	}
+
+	// Adding another song is another proposal, adding the same one isn't.
+	key := func(encoded ...string) string {
+		p, err := (&Bot{}).newProposal(t.Context(), &disgolink.Player{}, botwire.PlayerCommand{Action: botwire.ActionPlay, Encoded: encoded}, "add it")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Description != "add it" {
+			t.Errorf("description = %q", p.Description)
+		}
+		return p.key
+	}
+	if key("a") != key("a") || key("a") == key("b") || key("a") == key("a", "b") {
+		t.Error("proposals for adding songs are told apart by their songs")
+	}
+}
+
+func TestProposerPauses(t *testing.T) {
+	var store proposalStore
+	now := time.Now()
+	propose := func(userID snowflake.ID, key string, at time.Time) error {
+		t.Helper()
+		_, _, err := store.add(testProposal(1, userID, key), at)
+		return err
+	}
+
+	if err := propose(10, "a", now); err != nil {
+		t.Fatal(err)
+	}
+	if propose(10, "b", now.Add(time.Second)) == nil {
+		t.Error("proposed again right away")
+	}
+	if err := propose(11, "b", now.Add(time.Second)); err != nil {
+		t.Errorf("someone else has to wait too: %v", err)
+	}
+	now = now.Add(proposalPause)
+	if err := propose(10, "c", now); err != nil {
+		t.Errorf("still waiting after the pause: %v", err)
+	}
+	if propose(10, "d", now.Add(proposalPause)) == nil {
+		t.Errorf("more than %d proposals wait", maxUserProposals)
+	}
+
+	// Each denial in a row makes them wait longer, up to the maximum.
+	store.drop(1)
+	for i, want := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, maxDeniedPause, maxDeniedPause} {
+		store.decided(1, 10, VerdictDeny, now)
+		if store.wait(1, 10, now.Add(want-time.Second)) == nil || store.wait(1, 10, now.Add(want)) != nil {
+			t.Errorf("denial %d doesn't make them wait %s", i+1, want)
+		}
+	}
+	// An approval starts over.
+	store.decided(1, 10, VerdictApprove, now)
+	if err := store.wait(1, 10, now); err != nil {
+		t.Errorf("waiting after an approval: %v", err)
+	}
+	store.decided(1, 10, VerdictDeny, now)
+	if store.wait(1, 10, now.Add(deniedPause)) != nil {
+		t.Error("the denials before the approval still count")
+	}
+	// Holding back for a while is forgiven too.
+	store.sweep(now.Add(deniedPause+maxDeniedPause+time.Second), func(snowflake.ID) bool { return true })
+	if len(store.proposers) != 0 {
+		t.Errorf("remembers %v", store.proposers)
+	}
+}
+
+func TestFormatWait(t *testing.T) {
+	for wait, want := range map[time.Duration]string{
+		500 * time.Millisecond:      "1 second",
+		25 * time.Second:            "25 seconds",
+		3*time.Minute + time.Second: "4 minutes",
+	} {
+		if got := formatWait(wait); got != want {
+			t.Errorf("formatWait(%s) = %q, want %q", wait, got, want)
+		}
+	}
+}
+
+func TestMute(t *testing.T) {
+	var store proposalStore
+	now := time.Now()
+	first, _, _ := store.add(testProposal(1, 10, "a"), now)
+	second, _, _ := store.add(testProposal(1, 10, "b"), now.Add(proposalPause))
+	other, _, _ := store.add(testProposal(1, 11, "c"), now)
+
+	store.take(1, first.ID, now)
+	store.decided(1, 10, VerdictMute, now)
+	if dropped := store.dropUser(1, 10); len(dropped) != 1 || dropped[0].ID != second.ID {
+		t.Errorf("dropped = %#v", dropped)
+	}
+	if list := store.list(1, now); len(list) != 1 || list[0].ID != other.ID {
+		t.Errorf("left = %#v", list)
+	}
+	if store.wait(1, 10, now.Add(mutePause-time.Second)) == nil || store.wait(1, 10, now.Add(mutePause)) != nil {
+		t.Errorf("muting doesn't last %s", mutePause)
+	}
+	if err := store.wait(1, 11, now.Add(proposalPause)); err != nil {
+		t.Errorf("muting hit someone else: %v", err)
+	}
+	// It is only for the server it happened in.
+	if err := store.wait(2, 10, now); err != nil {
+		t.Errorf("muted in another server: %v", err)
 	}
 }

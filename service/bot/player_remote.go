@@ -220,7 +220,7 @@ func (b *Bot) onPlayerCommand(ctx context.Context, command botwire.PlayerCommand
 		message, err = b.remotePlay(ctx, command)
 	case botwire.ActionLike:
 		message, err = b.remoteLike(ctx, command)
-	case botwire.ActionProposalApprove, botwire.ActionProposalDeny:
+	case botwire.ActionProposalApprove, botwire.ActionProposalDeny, botwire.ActionProposalMute:
 		message, err = b.remoteDecide(ctx, command)
 	case botwire.ActionDJMode:
 		message, err = b.remoteDJMode(ctx, command)
@@ -281,6 +281,19 @@ func (b *Bot) remotePlay(ctx context.Context, command botwire.PlayerCommand) (st
 		return "", fmt.Errorf("load tracks: %w", err)
 	}
 
+	// While DJ mode applies, a DJ decides about what others add.
+	roleIDs, permissions, err := b.remoteMember(ctx, command.GuildID, command.UserID)
+	if err != nil {
+		return "", err
+	}
+	if !b.MayControl(ctx, command.GuildID, roleIDs, permissions) {
+		proposal, created, err := b.ProposeTracks(ctx, command.GuildID, command.UserID, Ask{ChannelID: channelID}, tracks, description)
+		if err != nil {
+			return "", err
+		}
+		return askedDJ(proposal, created), nil
+	}
+
 	if err = b.ConnectVoice(ctx, command.GuildID, channelID); err != nil {
 		return "", fmt.Errorf("join voice channel: %w", err)
 	}
@@ -289,18 +302,32 @@ func (b *Bot) remotePlay(ctx context.Context, command botwire.PlayerCommand) (st
 		return "", fmt.Errorf("queue tracks: %w", err)
 	}
 
+	return queuedMessage(started, tracks, description), nil
+}
+
+// askedDJ tells the website's user that a DJ decides about what they want to do.
+func askedDJ(proposal botwire.Proposal, created bool) string {
+	if !created {
+		return "A DJ was asked to " + proposal.Description + " already"
+	}
+	return "Asked a DJ to " + proposal.Description
+}
+
+// queuedMessage says what adding tracks did. started is the one that began to play because of it, if any, and
+// description where they came from, e.g. " from album `x`".
+func queuedMessage(started *lavalink.Track, tracks []lavalink.Track, description string) string {
 	// The description is made for Discord's markdown.
 	description = strings.ReplaceAll(description, "`", "")
 	added := len(tracks)
 	switch {
 	case started != nil && added == 1:
-		return "Playing " + started.Info.Title, nil
+		return "Playing " + started.Info.Title
 	case started != nil:
-		return fmt.Sprintf("Playing %s and added %d more to the queue%s", started.Info.Title, added-1, description), nil
+		return fmt.Sprintf("Playing %s and added %d more to the queue%s", started.Info.Title, added-1, description)
 	case added == 1:
-		return "Added " + tracks[0].Info.Title + " to the queue", nil
+		return "Added " + tracks[0].Info.Title + " to the queue"
 	default:
-		return fmt.Sprintf("Added %d songs to the queue%s", added, description), nil
+		return fmt.Sprintf("Added %d songs to the queue%s", added, description)
 	}
 }
 
@@ -360,14 +387,11 @@ func (b *Bot) remoteControl(ctx context.Context, command botwire.PlayerCommand) 
 	if voiceState, ok := b.Discord.Caches.VoiceState(command.GuildID, b.Discord.ApplicationID); ok && voiceState.ChannelID != nil {
 		channelID = *voiceState.ChannelID
 	}
-	proposal, created, err := b.Propose(ctx, command, channelID)
+	proposal, created, err := b.Propose(ctx, command, Ask{ChannelID: channelID})
 	if err != nil {
 		return "", err
 	}
-	if !created {
-		return "A DJ was asked to " + proposal.Description + " already", nil
-	}
-	return "Asked a DJ to " + proposal.Description, nil
+	return askedDJ(proposal, created), nil
 }
 
 // remoteDecide approves or denies a proposal, for DJs only.
@@ -382,12 +406,21 @@ func (b *Bot) remoteDecide(ctx context.Context, command botwire.PlayerCommand) (
 	if err = b.CheckVoice(command.GuildID, command.UserID); err != nil {
 		return "", err
 	}
-	approve := command.Action == botwire.ActionProposalApprove
-	decision, err := b.DecideProposal(ctx, command.GuildID, command.Proposal, command.UserID, approve, true)
+	verdict := VerdictDeny
+	switch command.Action {
+	case botwire.ActionProposalApprove:
+		verdict = VerdictApprove
+	case botwire.ActionProposalMute:
+		verdict = VerdictMute
+	}
+	decision, err := b.DecideProposal(ctx, command.GuildID, command.Proposal, command.UserID, verdict, true)
 	if err != nil {
 		return "", err
 	}
-	if !approve {
+	if verdict == VerdictMute {
+		return "Muted their requests for " + formatWait(mutePause), nil
+	}
+	if verdict == VerdictDeny {
 		return "Denied the proposal to " + decision.Proposal.Description, nil
 	}
 	if decision.Message != "" {
@@ -432,6 +465,21 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 	var err error
 	guildID := command.GuildID
 	switch command.Action {
+	case botwire.ActionPlay:
+		// Only approved proposals come here: the website's plays go through remotePlay, which finds the songs first.
+		tracks, err := player.Node.Rest.DecodeTracks(ctx, command.Encoded)
+		if err != nil {
+			return "", fmt.Errorf("decode tracks: %w", err)
+		}
+		if len(tracks) == 0 {
+			return "", playerError(botwire.ErrorNotFound, "There is nothing to play")
+		}
+		started, err := b.QueueTracks(ctx, guildID, command.UserID, tracks)
+		if err != nil {
+			return "", fmt.Errorf("queue tracks: %w", err)
+		}
+		return queuedMessage(started, tracks, ""), nil
+
 	case botwire.ActionPause, botwire.ActionResume:
 		paused := command.Action == botwire.ActionPause
 		if err = player.Update(ctx, disgolink.WithPaused(paused)); err != nil {

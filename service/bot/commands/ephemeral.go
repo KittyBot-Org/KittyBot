@@ -67,9 +67,10 @@ func withEphemeral(command discord.SlashCommandCreate, subcommands ...string) di
 
 // ephemeralReplies makes a command's replies ephemeral when it is always ephemeral or its ephemeral option is set.
 // It runs before autoDefer, so an automatic deferral is ephemeral as well.
-func ephemeralReplies(next handler.Handler) handler.Handler {
+// The option is ignored when the reply is going to ask a DJ, who couldn't see it otherwise.
+func (c *commands) ephemeralReplies(next handler.Handler) handler.Handler {
 	return func(e *handler.InteractionEvent) error {
-		if !isEphemeral(e.Interaction) {
+		if !isEphemeral(e.Interaction) || c.asksDJ(e) {
 			return next(e)
 		}
 
@@ -90,6 +91,16 @@ func ephemeralReplies(next handler.Handler) handler.Handler {
 		}
 		return next(e)
 	}
+}
+
+// asksDJ reports whether a command's reply will be a proposal: it changes the music, and a DJ has to approve it.
+func (c *commands) asksDJ(e *handler.InteractionEvent) bool {
+	interaction, ok := e.Interaction.(discord.ApplicationCommandInteraction)
+	if !ok || e.GuildID() == nil {
+		return false
+	}
+	data, ok := interaction.Data.(discord.SlashCommandInteractionData)
+	return ok && slices.Contains(proposableCommands, data.CommandPath()) && !c.mayControl(e.Ctx, *e.GuildID(), e.Member())
 }
 
 func isEphemeral(interaction discord.Interaction) bool {

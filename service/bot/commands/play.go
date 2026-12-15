@@ -34,6 +34,14 @@ func (c *commands) OnPlayerPlay(data discord.SlashCommandInteractionData, e *han
 		return e.CreateMessage(ui.CreateError("I don't have permission to join or speak in the channel"))
 	}
 
+	// Say so before deferring when they have to wait, so it doesn't show in the channel.
+	mayPlay := c.mayControl(e.Ctx, *e.GuildID(), e.Member())
+	if !mayPlay {
+		if err = c.CheckProposer(*e.GuildID(), e.User().ID); err != nil {
+			return e.CreateMessage(ui.CreateError(err.Error()))
+		}
+	}
+
 	player := c.Lavalink.Player(*e.GuildID())
 
 	if err := e.DeferCreateMessage(false); err != nil {
@@ -48,6 +56,9 @@ func (c *commands) OnPlayerPlay(data discord.SlashCommandInteractionData, e *han
 	if err != nil {
 		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to load `%s`", err, query))
 		return err
+	}
+	if !mayPlay {
+		return replyDeferred(e, c.proposeTracks(e.Ctx, e.ApplicationCommandInteraction, tracks, description))
 	}
 	return c.handleTracks(e, channelID, description, tracks...)
 }

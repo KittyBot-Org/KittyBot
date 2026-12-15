@@ -212,7 +212,7 @@ func (c *commands) OnHistoryPage(e *handler.ComponentEvent) error {
 // OnHistoryReplay queues a song from the history again.
 func (c *commands) OnHistoryReplay(e *handler.ComponentEvent) error {
 	guildID := *e.GuildID()
-	// Adding songs is open to non-DJs, so OnDJMode doesn't check this one.
+	// OnDJMode leaves adding songs to the commands that do it, so check here.
 	if err := c.CheckVoice(guildID, e.User().ID); err != nil {
 		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
@@ -223,6 +223,9 @@ func (c *commands) OnHistoryReplay(e *handler.ComponentEvent) error {
 	index := findTrackRef(tracks, selected(e))
 	if index < 0 {
 		return c.updateHistoryList(e, "That song isn't in the history any more")
+	}
+	if !c.mayControl(e.Ctx, guildID, e.Member()) {
+		return e.CreateMessage(c.proposeTracks(e.Ctx, e.ComponentInteraction, []lavalink.Track{tracks[index]}, ""))
 	}
 	if _, err = c.QueueTracks(e.Ctx, guildID, e.User().ID, []lavalink.Track{tracks[index]}); err != nil {
 		return e.CreateMessage(ui.CreateErr("An error occurred playing the song", err))

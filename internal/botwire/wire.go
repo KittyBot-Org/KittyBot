@@ -191,6 +191,8 @@ const (
 	ActionProposalApprove PlayerAction = "proposal_approve"
 	// ActionProposalDeny drops the Proposal a non-DJ made. Only DJs may.
 	ActionProposalDeny PlayerAction = "proposal_deny"
+	// ActionProposalMute denies the Proposal and keeps who made it from proposing for a while. Only DJs may.
+	ActionProposalMute PlayerAction = "proposal_mute"
 	// ActionDJMode turns the guild's DJ mode on or off, as Enabled says. Only DJs may.
 	ActionDJMode PlayerAction = "dj_mode"
 )

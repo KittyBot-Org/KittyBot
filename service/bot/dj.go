@@ -35,8 +35,28 @@ const (
 	proposalTTL = 5 * time.Minute
 	// maxProposals caps the proposals waiting in a guild, so nobody can flood the DJs.
 	maxProposals = 10
+	// maxUserProposals caps how many of them are from one person.
+	maxUserProposals = 2
+	// proposalPause is how long someone waits between proposals.
+	proposalPause = 10 * time.Second
+	// deniedPause is how long someone waits after a DJ denied them. It doubles with each denial in a row, up to
+	// maxDeniedPause, and an approval resets it.
+	deniedPause    = 30 * time.Second
+	maxDeniedPause = 10 * time.Minute
+	// mutePause is how long someone waits after a DJ muted them.
+	mutePause = 30 * time.Minute
 	// proposalSweepInterval is how often expired proposals, and the ones of players that are gone, are dropped.
 	proposalSweepInterval = 15 * time.Second
+)
+
+// Verdict is what a DJ decides about a proposal. Its value is the end of the button's custom id.
+type Verdict string
+
+const (
+	VerdictApprove Verdict = "approve"
+	VerdictDeny    Verdict = "deny"
+	// VerdictMute denies everything the user proposed and keeps them from proposing for mutePause.
+	VerdictMute Verdict = "mute"
 )
 
 // IsDJMember reports whether a member is a DJ: administrators and members with the DJ role are.
@@ -160,6 +180,9 @@ type proposal struct {
 	// ChannelID and MessageID are the Discord message asking the DJs, 0 when there is none.
 	ChannelID snowflake.ID
 	MessageID snowflake.ID
+	// Token is the interaction whose reply asks the DJs, empty when a message of its own does. It works for
+	// 15 minutes, longer than a proposal waits.
+	Token string
 
 	// key is the same for proposals that would do the same, so the DJs get asked once.
 	key string
@@ -172,9 +195,101 @@ var errTooManyProposals = errors.New("too many proposals")
 type proposalStore struct {
 	mu     sync.Mutex
 	guilds map[snowflake.ID][]*proposal
+	// proposers slow down who proposes a lot, or what DJs keep denying.
+	proposers map[proposerKey]proposer
+}
+
+type proposerKey struct {
+	guildID snowflake.ID
+	userID  snowflake.ID
+}
+
+type proposer struct {
+	// next is when they may propose again.
+	next time.Time
+	// denied counts their denials in a row.
+	denied int
+	// muted is set when a DJ muted them.
+	muted bool
+}
+
+// wait returns a *botwire.Error to show the user while they can't propose anything yet.
+func (s *proposalStore) wait(guildID snowflake.ID, userID snowflake.ID, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waitLocked(guildID, userID, now)
+}
+
+func (s *proposalStore) waitLocked(guildID snowflake.ID, userID snowflake.ID, now time.Time) error {
+	from := s.proposers[proposerKey{guildID, userID}]
+	if left := from.next.Sub(now); left > 0 {
+		if from.muted {
+			return playerError(botwire.ErrorForbidden, "A DJ muted your requests, you can ask again in %s", formatWait(left))
+		}
+		if from.denied > 0 {
+			return playerError(botwire.ErrorForbidden, "A DJ said no, you can ask again in %s", formatWait(left))
+		}
+		return playerError(botwire.ErrorForbidden, "Slow down, you can ask a DJ again in %s", formatWait(left))
+	}
+	waiting := 0
+	for _, p := range s.guilds[guildID] {
+		if p.UserID == userID && now.Before(p.ExpiresAt) {
+			waiting++
+		}
+	}
+	if waiting >= maxUserProposals {
+		return playerError(botwire.ErrorForbidden, "You asked for %d things already, wait until a DJ decides on them", waiting)
+	}
+	return nil
+}
+
+// decided remembers what a DJ said to the user: denials make them wait, longer each time in a row.
+func (s *proposalStore) decided(guildID snowflake.ID, userID snowflake.ID, verdict Verdict, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := proposerKey{guildID, userID}
+	if verdict == VerdictApprove {
+		delete(s.proposers, key)
+		return
+	}
+	from := s.proposers[key]
+	if verdict == VerdictMute {
+		s.setProposer(key, proposer{next: now.Add(mutePause), denied: from.denied + 1, muted: true})
+		return
+	}
+	pause := maxDeniedPause
+	// Past this many doublings it is at the maximum anyway.
+	if from.denied < 5 {
+		pause = min(deniedPause<<from.denied, maxDeniedPause)
+	}
+	from.denied++
+	from.muted = false
+	from.next = now.Add(pause)
+	s.setProposer(key, from)
+}
+
+// setProposer stores who proposed. Callers hold mu.
+func (s *proposalStore) setProposer(key proposerKey, from proposer) {
+	if s.proposers == nil {
+		s.proposers = map[proposerKey]proposer{}
+	}
+	s.proposers[key] = from
+}
+
+// formatWait says how long to wait, like "25 seconds" or "4 minutes", rounded up.
+func formatWait(wait time.Duration) string {
+	count, unit := int((wait+time.Second-1)/time.Second), "second"
+	if count > 90 {
+		count, unit = int((wait+time.Minute-1)/time.Minute), "minute"
+	}
+	if count != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", count, unit)
 }
 
 // add stores a proposal. If an identical one is waiting already, it returns that one and false instead.
+// It fails for someone who has to wait first, see wait.
 func (s *proposalStore) add(p proposal, now time.Time) (proposal, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -192,9 +307,14 @@ func (s *proposalStore) add(p proposal, now time.Time) (proposal, bool, error) {
 		}
 		waiting++
 	}
+	if err := s.waitLocked(p.GuildID, p.UserID, now); err != nil {
+		return proposal{}, false, err
+	}
 	if waiting >= maxProposals {
 		return proposal{}, false, errTooManyProposals
 	}
+	key := proposerKey{p.GuildID, p.UserID}
+	s.setProposer(key, proposer{next: now.Add(proposalPause), denied: s.proposers[key].denied})
 	p.ID = newProposalID()
 	p.CreatedAt = now
 	p.ExpiresAt = now.Add(proposalTTL)
@@ -257,10 +377,31 @@ func (s *proposalStore) drop(guildID snowflake.ID) []proposal {
 	return dropped
 }
 
+// dropUser removes the user's proposals in the guild and returns them.
+func (s *proposalStore) dropUser(guildID snowflake.ID, userID snowflake.ID) []proposal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var dropped []proposal
+	s.setGuild(guildID, slices.DeleteFunc(s.guilds[guildID], func(p *proposal) bool {
+		if p.UserID != userID {
+			return false
+		}
+		dropped = append(dropped, *p)
+		return true
+	}))
+	return dropped
+}
+
 // sweep removes the proposals that expired, and those of guilds without a player, which alive tells.
 func (s *proposalStore) sweep(now time.Time, alive func(guildID snowflake.ID) bool) (expired []proposal, orphaned []proposal) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for key, from := range s.proposers {
+		// Denials are forgotten once someone held back for a while.
+		if now.Sub(from.next) > maxDeniedPause {
+			delete(s.proposers, key)
+		}
+	}
 	for guildID, proposals := range s.guilds {
 		if !alive(guildID) {
 			for _, p := range proposals {
@@ -297,18 +438,32 @@ func newProposalID() string {
 	return hex.EncodeToString(id)
 }
 
-// Propose asks the DJs to approve what a non-DJ wants to do to the music. The question is posted in channelID with
-// buttons for the DJs, if it is set, and shows on the website's player either way. It returns the proposal, and
-// false when the same one was waiting already.
-func (b *Bot) Propose(ctx context.Context, command botwire.PlayerCommand, channelID snowflake.ID) (botwire.Proposal, bool, error) {
+// Ask is where Discord shows the question to the DJs. The zero value leaves it to the website.
+type Ask struct {
+	// ChannelID is the channel to post the question in.
+	ChannelID snowflake.ID
+	// Token is an interaction to ask in the reply of instead. Whoever proposes replies to it with ProposalMessage.
+	Token string
+}
+
+// Propose asks the DJs to approve what a non-DJ wants to do to the music. The question has buttons for the DJs and
+// shows where ask says, and on the website's player either way. It returns the proposal, and false when the same one
+// was waiting already.
+func (b *Bot) Propose(ctx context.Context, command botwire.PlayerCommand, ask Ask) (botwire.Proposal, bool, error) {
+	return b.propose(ctx, command, ask, "")
+}
+
+// propose is Propose with a description for commands that don't say it themselves, like adding songs.
+func (b *Bot) propose(ctx context.Context, command botwire.PlayerCommand, ask Ask, description string) (botwire.Proposal, bool, error) {
 	player := b.Lavalink.ExistingPlayer(command.GuildID)
 	if player == nil || player.Node == nil {
 		return botwire.Proposal{}, false, playerError(botwire.ErrorNoPlayer, "No player found")
 	}
-	p, err := b.newProposal(ctx, player, command)
+	p, err := b.newProposal(ctx, player, command, description)
 	if err != nil {
 		return botwire.Proposal{}, false, err
 	}
+	p.Token = ask.Token
 	p, created, err := b.proposals.add(p, time.Now())
 	if errors.Is(err, errTooManyProposals) {
 		return botwire.Proposal{}, false, playerError(botwire.ErrorForbidden, "Too many proposals are waiting for a DJ already, try again later")
@@ -318,22 +473,44 @@ func (b *Bot) Propose(ctx context.Context, command botwire.PlayerCommand, channe
 	}
 	b.proposalSweep.Do(func() { go b.sweepProposals() })
 
-	if channelID != 0 {
-		message := ui.CreateComponents(proposalComponents(p)...)
-		message.AllowedMentions = &discord.AllowedMentions{}
-		if posted, err := b.Discord.Rest.CreateMessage(channelID, message, rest.WithCtx(ctx)); err != nil {
+	if ask.Token == "" && ask.ChannelID != 0 {
+		if posted, err := b.Discord.Rest.CreateMessage(ask.ChannelID, ProposalMessage(p.Proposal), rest.WithCtx(ctx)); err != nil {
 			// The DJs can still decide on the website.
 			slog.ErrorContext(ctx, "failed to post proposal", slog.String("guild_id", command.GuildID.String()), tint.Err(err))
 		} else {
-			b.proposals.setMessage(p.GuildID, p.ID, channelID, posted.ID)
+			b.proposals.setMessage(p.GuildID, p.ID, ask.ChannelID, posted.ID)
 		}
 	}
 	b.PlayerChanged(command.GuildID)
 	return p.Proposal, true, nil
 }
 
+// CheckProposer returns a *botwire.Error to show the user while they asked the DJs too much to propose anything else.
+func (b *Bot) CheckProposer(guildID snowflake.ID, userID snowflake.ID) error {
+	return b.proposals.wait(guildID, userID, time.Now())
+}
+
+// ProposeTracks asks the DJs to approve adding tracks to the queue for the user, see Propose. source describes where
+// the tracks came from, e.g. " from album `x`".
+func (b *Bot) ProposeTracks(ctx context.Context, guildID snowflake.ID, userID snowflake.ID, ask Ask, tracks []lavalink.Track, source string) (botwire.Proposal, bool, error) {
+	command := botwire.PlayerCommand{GuildID: guildID, UserID: userID, Action: botwire.ActionPlay}
+	for _, track := range tracks {
+		command.Encoded = append(command.Encoded, track.Encoded)
+	}
+	return b.propose(ctx, command, ask, describeTracks(tracks, source))
+}
+
+// describeTracks says what adding the tracks does, to follow "wants to".
+func describeTracks(tracks []lavalink.Track, source string) string {
+	if len(tracks) == 1 {
+		return "add " + tracks[0].Info.Title + " to the queue"
+	}
+	// The source is made for Discord's markdown, and the description shows on the website too.
+	return fmt.Sprintf("add %d songs%s to the queue", len(tracks), strings.ReplaceAll(source, "`", ""))
+}
+
 // newProposal describes what the command would do, and remembers the songs it is about.
-func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command botwire.PlayerCommand) (proposal, error) {
+func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command botwire.PlayerCommand, description string) (proposal, error) {
 	p := proposal{
 		Proposal: botwire.Proposal{UserID: command.UserID, Action: command.Action},
 		GuildID:  command.GuildID,
@@ -361,6 +538,8 @@ func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command
 	}
 
 	switch command.Action {
+	case botwire.ActionPlay:
+		p.Description = description
 	case botwire.ActionPause:
 		p.Description = "pause the music"
 	case botwire.ActionResume:
@@ -438,7 +617,7 @@ func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command
 	default:
 		return proposal{}, playerError(botwire.ErrorBadRequest, "That can't be proposed")
 	}
-	p.key = fmt.Sprintf("%s|%d|%d|%d|%s|%s|%s", command.Action, command.Position, command.Volume, command.To, command.QueueType, p.Track, strings.Join(p.Targets, ","))
+	p.key = fmt.Sprintf("%s|%d|%d|%d|%s|%s|%s|%s", command.Action, command.Position, command.Volume, command.To, command.QueueType, p.Track, strings.Join(p.Targets, ","), strings.Join(command.Encoded, ","))
 	return p, nil
 }
 
@@ -451,20 +630,28 @@ type Decision struct {
 	Update discord.MessageUpdate
 }
 
-// DecideProposal approves or denies a proposal for the DJ djID. An approved one runs right away. The Discord message
+// DecideProposal decides on a proposal for the DJ djID. An approved one runs right away, and muting who made it denies
+// the others they have waiting too. The Discord message
 // asking about it is edited unless editMessage is false, for a click on its buttons that updates it itself.
 // A command that fails after the approval returns its error with the decision.
-func (b *Bot) DecideProposal(ctx context.Context, guildID snowflake.ID, id string, djID snowflake.ID, approve bool, editMessage bool) (Decision, error) {
+func (b *Bot) DecideProposal(ctx context.Context, guildID snowflake.ID, id string, djID snowflake.ID, verdict Verdict, editMessage bool) (Decision, error) {
 	p, ok := b.proposals.take(guildID, id, time.Now())
 	if !ok {
 		return Decision{}, playerError(botwire.ErrorNotFound, "That proposal was decided on already, or it expired")
 	}
+	b.proposals.decided(guildID, p.UserID, verdict, time.Now())
 	defer b.PlayerChanged(guildID)
 
 	decision := Decision{Proposal: p.Proposal}
 	var err error
 	outcome := "Denied by " + discord.UserMention(djID)
-	if approve {
+	if verdict == VerdictMute {
+		outcome += ", who muted their requests for " + formatWait(mutePause)
+		for _, other := range b.proposals.dropUser(guildID, p.UserID) {
+			b.closeProposal(other, outcome)
+		}
+	}
+	if verdict == VerdictApprove {
 		var command botwire.PlayerCommand
 		if command, err = b.retarget(ctx, p); err == nil {
 			decision.Message, err = b.RunPlayerCommand(ctx, command)
@@ -574,29 +761,43 @@ func (b *Bot) sweepProposals() {
 
 // closeProposal shows the outcome on the proposal's Discord message, if it has one.
 func (b *Bot) closeProposal(p proposal, outcome string) {
-	if p.MessageID == 0 {
+	if p.Token == "" && p.MessageID == 0 {
 		return
 	}
 	update := ui.UpdateComponents(proposalOutcome(p, outcome)...)
 	update.AllowedMentions = &discord.AllowedMentions{}
-	if _, err := b.Discord.Rest.UpdateMessage(p.ChannelID, p.MessageID, update); err != nil {
+	var err error
+	if p.Token != "" {
+		_, err = b.Discord.Rest.UpdateInteractionResponse(b.Discord.ApplicationID, p.Token, update)
+	} else {
+		_, err = b.Discord.Rest.UpdateMessage(p.ChannelID, p.MessageID, update)
+	}
+	if err != nil {
 		slog.Error("failed to update proposal message", slog.String("guild_id", p.GuildID.String()), tint.Err(err))
 	}
 }
 
-// ProposalCustomID is the custom id of a proposal's approve or deny button.
-func ProposalCustomID(id string, decision string) string {
-	return "/dj/proposal/" + id + "/" + decision
+// ProposalCustomID is the custom id of one of a proposal's buttons.
+func ProposalCustomID(id string, verdict Verdict) string {
+	return "/dj/proposal/" + id + "/" + string(verdict)
+}
+
+// ProposalMessage asks the DJs about a proposal. It mentions who made it without pinging them.
+func ProposalMessage(p botwire.Proposal) discord.MessageCreate {
+	message := ui.CreateComponents(proposalComponents(p)...)
+	message.AllowedMentions = &discord.AllowedMentions{}
+	return message
 }
 
 // proposalComponents ask the DJs about a proposal, with buttons to approve or deny it.
-func proposalComponents(p proposal) []discord.LayoutComponent {
+func proposalComponents(p botwire.Proposal) []discord.LayoutComponent {
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,
 		discord.NewTextDisplay(fmt.Sprintf("### DJ approval needed\n%s wants to %s\n-# Only DJs can decide. Expires %s",
 			discord.UserMention(p.UserID), p.Description, discord.FormattedTimestampMention(p.ExpiresAt.Unix(), discord.TimestampStyleRelative))),
 		discord.NewActionRow(
-			discord.NewSuccessButton("Approve", ProposalCustomID(p.ID, "approve")),
-			discord.NewDangerButton("Deny", ProposalCustomID(p.ID, "deny")),
+			discord.NewSuccessButton("Approve", ProposalCustomID(p.ID, VerdictApprove)),
+			discord.NewDangerButton("Deny", ProposalCustomID(p.ID, VerdictDeny)),
+			discord.NewSecondaryButton("Mute for "+formatWait(mutePause), ProposalCustomID(p.ID, VerdictMute)),
 		),
 	)}
 }

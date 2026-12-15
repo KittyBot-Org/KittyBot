@@ -182,6 +182,10 @@ func (c *commands) OnPlaylistPlay(data discord.SlashCommandInteractionData, e *h
 	if len(tracks) == 0 {
 		return e.CreateMessage(ui.CreateError("Playlist is empty"))
 	}
+	source := fmt.Sprintf(" from playlist `%s`", playlist.Name)
+	if !c.mayControl(e.Ctx, *e.GuildID(), e.Member()) {
+		return e.CreateMessage(c.proposeTracks(e.Ctx, e.ApplicationCommandInteraction, tracks, source))
+	}
 
 	_, ok := c.Discord.Caches.VoiceState(*e.GuildID(), e.ApplicationID())
 	if !ok {
@@ -205,7 +209,7 @@ func (c *commands) OnPlaylistPlay(data discord.SlashCommandInteractionData, e *h
 		return e.CreateMessage(ui.CreateErr("Failed to play the playlist", err))
 	}
 
-	return e.CreateMessage(ui.CreatePlayer(queued(track, tracks, fmt.Sprintf(" from playlist `%s`", playlist.Name))))
+	return e.CreateMessage(ui.CreatePlayer(queued(track, tracks, source)))
 }
 
 func (c *commands) OnPlaylistAdd(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {

@@ -324,6 +324,9 @@ func (c *commands) playFromMenu(e *handler.ComponentEvent, tracks []lavalink.Tra
 	if !canJoin {
 		return e.CreateMessage(ui.CreateError("I don't have permission to join or speak in the channel"))
 	}
+	if !c.mayControl(e.Ctx, *e.GuildID(), e.Member()) {
+		return e.CreateMessage(c.proposeTracks(e.Ctx, e.ComponentInteraction, tracks, source))
+	}
 	if err = e.DeferCreateMessage(false); err != nil {
 		return err
 	}

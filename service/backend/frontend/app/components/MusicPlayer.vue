@@ -480,6 +480,9 @@ async function removeLiked(id: number, title: string) {
                 <div v-if="isDJ" class="flex shrink-0 gap-1">
                   <UButton size="xs" color="success" variant="subtle" icon="i-lucide-check" label="Approve" :disabled="!inBotChannel || pending" @click="command('proposal_approve', { proposal: proposal.id })" />
                   <UButton size="xs" color="error" variant="subtle" icon="i-lucide-x" label="Deny" :disabled="!inBotChannel || pending" @click="command('proposal_deny', { proposal: proposal.id })" />
+                  <UTooltip text="Deny and mute their requests for 30 minutes">
+                    <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-volume-x" aria-label="Deny and mute their requests for 30 minutes" :disabled="!inBotChannel || pending" @click="command('proposal_mute', { proposal: proposal.id })" />
+                  </UTooltip>
                 </div>
               </li>
             </ul>
