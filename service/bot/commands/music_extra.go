@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/lavaqueue-plugin"
 
+	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -31,7 +32,7 @@ func (c *commands) seekBy(e *handler.CommandEvent, delta lavalink.Duration) erro
 	}
 	if newPos >= player.Track.Info.Length && !player.Track.Info.IsStream {
 		track, err := lavaqueue.QueueNextTrack(e.Ctx, player.Node, *e.GuildID(), 1)
-		if err != nil && !isNotFound(err) {
+		if err != nil && !bot.IsNotFound(err) {
 			return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 		}
 		if track == nil {

@@ -1,0 +1,247 @@
+package commands
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgolink/v4/lavalink"
+	"github.com/disgoorg/lavaqueue-plugin"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/kittybot-org/kittybot/internal/botwire"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
+)
+
+// gate is what DJ mode does to an interaction.
+type gate int
+
+const (
+	// gateNone lets everyone use it, like showing the queue or adding songs.
+	gateNone gate = iota
+	// gatePropose makes it a proposal for non-DJs while DJ mode applies.
+	gatePropose
+	// gateDJOnly keeps it for DJs while DJ mode applies, for what can't be proposed, like filters.
+	gateDJOnly
+)
+
+// controlOf tells what DJ mode does to an interaction of the /player, /filter and /queue routes, and for proposals
+// the player command it stands for.
+func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand, gate, error) {
+	guildID := *e.GuildID()
+	command := botwire.PlayerCommand{GuildID: guildID, UserID: e.User().ID}
+	player := c.Lavalink.ExistingPlayer(guildID)
+
+	// queueIndex finds the song picked in a queue menu.
+	queueIndex := func(ref string) (int, error) {
+		queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, guildID)
+		if err != nil {
+			return 0, err
+		}
+		index := findTrackRef(queue.Tracks, ref)
+		if index < 0 {
+			return 0, &botwire.Error{Code: botwire.ErrorNotFound, Message: "That song isn't in the queue any more"}
+		}
+		return index, nil
+	}
+
+	switch i := e.Interaction.(type) {
+	case discord.ApplicationCommandInteraction:
+		data, ok := i.Data.(discord.SlashCommandInteractionData)
+		if !ok {
+			return command, gateNone, nil
+		}
+		path := data.CommandPath()
+		if strings.HasPrefix(path, "/filter/") {
+			return command, gateDJOnly, nil
+		}
+		switch path {
+		case "/player/pause":
+			command.Action = botwire.ActionPause
+		case "/player/resume":
+			command.Action = botwire.ActionResume
+		case "/player/stop":
+			command.Action = botwire.ActionStop
+		case "/player/skip":
+			command.Action = botwire.ActionNext
+		case "/player/previous":
+			command.Action = botwire.ActionPrevious
+		case "/player/volume":
+			command.Action = botwire.ActionVolume
+			command.Volume = data.Int("volume")
+		case "/player/seek":
+			command.Action = botwire.ActionSeek
+			command.Position = seekPosition(data).Milliseconds()
+		case "/player/forward", "/player/rewind":
+			seconds := lavalink.Duration(data.Int("seconds")) * lavalink.Second
+			if path == "/player/rewind" {
+				seconds = -seconds
+			}
+			command.Action = botwire.ActionSeek
+			command.Position = max(player.Position()+seconds, 0).Milliseconds()
+		case "/queue/clear":
+			command.Action = botwire.ActionQueueClear
+		case "/queue/remove":
+			command.Action = botwire.ActionQueueRemove
+			command.Index = data.Int("song")
+		case "/queue/shuffle":
+			command.Action = botwire.ActionQueueShuffle
+		case "/queue/repeat":
+			command.Action = botwire.ActionQueueType
+			command.QueueType = data.String("mode")
+		case "/queue/clear-history":
+			command.Action = botwire.ActionHistoryClear
+		default:
+			return command, gateNone, nil
+		}
+		return command, gatePropose, nil
+
+	case discord.ComponentInteraction:
+		customID := i.Data.CustomID()
+		switch {
+		case customID == "/player/previous":
+			command.Action = botwire.ActionPrevious
+		case customID == "/player/pause_play":
+			command.Action = botwire.ActionPause
+			if player.Paused {
+				command.Action = botwire.ActionResume
+			}
+		case customID == "/player/next":
+			command.Action = botwire.ActionNext
+		case customID == "/player/stop":
+			command.Action = botwire.ActionStop
+		case strings.HasPrefix(customID, "/queue/jump/"), strings.HasPrefix(customID, "/queue/remove/"):
+			command.Action = botwire.ActionQueueJump
+			if strings.HasPrefix(customID, "/queue/remove/") {
+				command.Action = botwire.ActionQueueRemove
+			}
+			var ref string
+			if data, ok := i.Data.(discord.StringSelectMenuInteractionData); ok && len(data.Values) > 0 {
+				ref = data.Values[0]
+			}
+			index, err := queueIndex(ref)
+			if err != nil {
+				return command, gatePropose, err
+			}
+			command.Index = index
+		case strings.HasPrefix(customID, "/queue/shuffle/"):
+			command.Action = botwire.ActionQueueShuffle
+		case strings.HasPrefix(customID, "/queue/repeat/"):
+			queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, guildID)
+			if err != nil {
+				return command, gatePropose, err
+			}
+			command.Action = botwire.ActionQueueType
+			command.QueueType = string(nextRepeat(queue.Type))
+		case customID == "/queue/clear-yes":
+			command.Action = botwire.ActionQueueClear
+		case strings.HasPrefix(customID, "/queue/history-clear/"):
+			command.Action = botwire.ActionHistoryClear
+		default:
+			return command, gateNone, nil
+		}
+		return command, gatePropose, nil
+	}
+	return command, gateNone, nil
+}
+
+// OnDJMode lets DJs, and everyone while DJ mode doesn't apply, control the music right away. While it applies,
+// what non-DJs do becomes a proposal posted in the channel, which a DJ approves or denies.
+func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
+	return func(e *handler.InteractionEvent) error {
+		if e.Type() != discord.InteractionTypeApplicationCommand && e.Type() != discord.InteractionTypeComponent {
+			return next(e)
+		}
+		command, gate, err := c.controlOf(e)
+		if gate == gateNone {
+			return next(e)
+		}
+		roleIDs, permissions := memberOf(e.Member())
+		if c.MayControl(e.Ctx, *e.GuildID(), roleIDs, permissions) {
+			return next(e)
+		}
+		if gate == gateDJOnly {
+			return e.Respond(discord.InteractionResponseTypeCreateMessage, ui.CreateError("A DJ is listening, so only DJs can change that right now"))
+		}
+		if err != nil {
+			return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalError(err))
+		}
+
+		proposal, created, err := c.Propose(e.Ctx, command, e.Channel().ID())
+		if err != nil {
+			return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalError(err))
+		}
+		text := ui.Icon(ui.IconBell) + " A DJ is listening, so I asked them to approve that you want to " + proposal.Description + "."
+		if !created {
+			text = ui.Icon(ui.IconBell) + " Someone asked a DJ to " + proposal.Description + " already."
+		}
+		message := ui.Create(text)
+		message.Flags = message.Flags.Add(discord.MessageFlagEphemeral)
+		return e.Respond(discord.InteractionResponseTypeCreateMessage, message)
+	}
+}
+
+// proposalError is the reply for a proposal that couldn't be made.
+func proposalError(err error) discord.MessageCreate {
+	var wireErr *botwire.Error
+	if errors.As(err, &wireErr) {
+		return ui.CreateError(wireErr.Message)
+	}
+	return ui.CreateErr("Failed to ask a DJ", err)
+}
+
+// OnProposalDecision approves or denies a proposal from the buttons of its message. Only DJs may.
+func (c *commands) OnProposalDecision(e *handler.ComponentEvent) error {
+	roleIDs, permissions := memberOf(e.Member())
+	isDJ, err := c.MemberIsDJ(e.Ctx, *e.GuildID(), roleIDs, permissions)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
+	}
+	if !isDJ {
+		return e.CreateMessage(ui.CreateError("Only DJs can approve or deny this"))
+	}
+	approve := e.Vars["decision"] == "approve"
+	decision, err := c.DecideProposal(e.Ctx, *e.GuildID(), e.Vars["id"], e.User().ID, approve, false)
+	if decision.Proposal.ID == "" {
+		// Nothing was decided, like for a proposal that expired.
+		return e.CreateMessage(proposalError(err))
+	}
+	// A failed command shows on the message, so it isn't an error here.
+	return e.UpdateMessage(decision.Update)
+}
+
+// OnPlayerDJMode turns DJ mode on or off. Only DJs may.
+func (c *commands) OnPlayerDJMode(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	settings, err := c.Database.GuildSettings(e.Ctx, int64(*e.GuildID()))
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
+	}
+	if settings.DjRoleID <= 0 {
+		return e.CreateMessage(ui.CreateError("This server has no DJ role. Set one with `/settings` first"))
+	}
+	roleIDs, permissions := memberOf(e.Member())
+	isDJ, err := c.MemberIsDJ(e.Ctx, *e.GuildID(), roleIDs, permissions)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
+	}
+	if !isDJ {
+		return e.CreateMessage(ui.CreateError("Only DJs can turn DJ mode on or off"))
+	}
+	enabled := data.Bool("enabled")
+	if err = c.SetDJMode(e.Ctx, *e.GuildID(), enabled); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to update settings", err))
+	}
+	if enabled {
+		return e.CreateMessage(ui.Create("Turned DJ mode on. While a DJ is in the voice channel, others propose what they want to do to the music, and a DJ approves it."))
+	}
+	return e.CreateMessage(ui.Create("Turned DJ mode off. Everyone can control the music."))
+}
+
+// memberOf returns the roles and permissions of the member behind an interaction.
+func memberOf(member *discord.ResolvedMember) ([]snowflake.ID, discord.Permissions) {
+	if member != nil {
+		return member.RoleIDs, member.Permissions
+	}
+	return nil, 0
+}

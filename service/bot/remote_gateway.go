@@ -45,6 +45,13 @@ func (g *remoteGateway) bind(client *bot.Client) {
 	g.client = client
 }
 
+// conn returns the NATS connection, which the bot also answers the backend on. It is nil once closed.
+func (g *remoteGateway) conn() *nats.Conn {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.nc
+}
+
 func (g *remoteGateway) ShardID() int { return 0 }
 
 func (g *remoteGateway) ShardCount() int { return 0 }
@@ -56,7 +63,7 @@ func (g *remoteGateway) LastSequenceReceived() *int { return nil }
 func (g *remoteGateway) ResumeURL() *string { return nil }
 
 func (g *remoteGateway) Intents() gateway.Intents {
-	return gateway.IntentGuilds | gateway.IntentGuildVoiceStates | gateway.IntentGuildMembers
+	return gateway.IntentGuilds | gateway.IntentGuildVoiceStates | gateway.IntentGuildMembers | gateway.IntentAutoModerationExecution
 }
 
 func (g *remoteGateway) Open(context.Context) error {

@@ -16,13 +16,15 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/lavaqueue-plugin"
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
 	"github.com/kittybot-org/kittybot/internal/cacheclient"
+	"github.com/kittybot-org/kittybot/internal/db"
+	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/moderation"
 	"github.com/kittybot-org/kittybot/internal/otel"
-	"github.com/kittybot-org/kittybot/service/bot/db"
-	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -34,7 +36,8 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		Commit:  commit,
 		ctx:     ctx,
 		cancel:  cancel,
-		states:  map[string]time.Time{},
+		watched: map[snowflake.ID]time.Time{},
+		pending: map[snowflake.ID]bool{},
 	}
 
 	if cfg.Bot.CacheURL == "" {
@@ -87,26 +90,44 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 	b.remote = remote
 	b.Database = database
 	b.Lavalink = lavalink
+	b.Moderation = &moderation.Moderation{
+		Rest:       d.Rest,
+		DB:         database,
+		WebsiteURL: cfg.Links.WebsiteURL,
+	}
 	return b, nil
 }
 
 type Bot struct {
-	Config     Config
-	Version    string
-	Commit     string
-	Started    time.Time
-	Discord    *bot.Client
-	remote     *remoteGateway
-	Lavalink   *disgolink.Client
-	Database   *db.DB
+	Config   Config
+	Version  string
+	Commit   string
+	Started  time.Time
+	Discord  *bot.Client
+	remote   *remoteGateway
+	Lavalink *disgolink.Client
+	Database *db.DB
+	// Moderation files and handles reports.
+	Moderation *moderation.Moderation
 	ctx        context.Context
 	cancel     context.CancelFunc
-	httpServer *http.Server
 
-	stateMu sync.Mutex
-	states  map[string]time.Time
+	// watchMu guards watched and pending, which track the players someone watches on the website.
+	watchMu sync.Mutex
+	// watched is when the backend last said someone watches a guild's player.
+	watched map[snowflake.ID]time.Time
+	// pending marks the guilds whose player event is about to be published.
+	pending map[snowflake.ID]bool
 
-	// commands are the application commands the bot registers, which the dashboard lists.
+	// proposals are what non-DJs want to do to the music while DJ mode applies, waiting for a DJ.
+	proposals proposalStore
+	// proposalSweep starts the sweep of expired proposals with the first proposal.
+	proposalSweep sync.Once
+
+	// alone pauses the music while the bot is alone in a voice channel and leaves after a while.
+	alone aloneWatcher
+
+	// commands are the application commands the bot registers, which the website counts.
 	commands []discord.ApplicationCommandCreate
 }
 
@@ -125,8 +146,9 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 
 	b.Started = time.Now()
 	b.ConnectLavalinkNodes()
-	go b.scheduleNotifications()
-	b.startDashboard()
+	if err := b.startPlayerRemote(); err != nil {
+		return fmt.Errorf("failed to listen for player requests: %w", err)
+	}
 
 	return b.Discord.OpenGateway(context.Background())
 }
@@ -181,11 +203,6 @@ func (b *Bot) addLavalinkNode(config disgolink.NodeConfig) {
 func (b *Bot) Close() {
 	if b.cancel != nil {
 		b.cancel()
-	}
-	if b.httpServer != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = b.httpServer.Shutdown(ctx)
 	}
 	if b.Lavalink != nil {
 		for node := range b.Lavalink.Nodes() {

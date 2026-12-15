@@ -1,0 +1,291 @@
+package commands
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgolink/v4/lavalink"
+	"github.com/disgoorg/lavaqueue-plugin"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/kittybot-org/kittybot/service/bot/ui"
+)
+
+// The queue and history menus. Like every list menu, their custom ids hold the page they were drawn on, so a click
+// loads the queue again and redraws that page; the bot keeps nothing between clicks.
+
+func (c *commands) OnQueueShow(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	list, err := c.queueList(e.Ctx, *e.GuildID(), 0, "")
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	return e.CreateMessage(ui.CreateList(list))
+}
+
+// queueList draws a page of the queue, with notice under the title, like what the last click did.
+func (c *commands) queueList(ctx context.Context, guildID snowflake.ID, page int, notice string) (ui.List, error) {
+	queue, err := lavaqueue.GetQueue(ctx, c.Lavalink.ExistingPlayer(guildID).Node, guildID)
+	if err != nil {
+		return ui.List{}, err
+	}
+	page, pages, start, end := ui.Paginate(len(queue.Tracks), page)
+	list := ui.List{
+		Title:  fmt.Sprintf("Queue · %d %s", len(queue.Tracks), songs(len(queue.Tracks))),
+		Notice: notice,
+		Empty:  "The queue is empty. Add songs with `/play`.",
+		Page:   page,
+		Pages:  pages,
+		PageID: func(page int) string { return fmt.Sprintf("/queue/page/%d", page) },
+	}
+	var options []discord.StringSelectMenuOption
+	for i := start; i < end; i++ {
+		track := queue.Tracks[i]
+		list.Lines = append(list.Lines, fmt.Sprintf("`%d.` %s", i+1, ui.FormatTrack(track, 0)))
+		options = append(options, ui.Option(fmt.Sprintf("%d. %s", i+1, track.Info.Title), trackRef(i, track), track.Info.Author))
+	}
+	list.Selects = []ui.ListSelect{
+		{CustomID: fmt.Sprintf("/queue/jump/%d", page), Placeholder: "Play a song now", Options: options},
+		{CustomID: fmt.Sprintf("/queue/remove/%d", page), Placeholder: "Remove a song", Options: options},
+	}
+	list.Buttons = []discord.InteractiveComponent{
+		discord.NewSecondaryButton("Shuffle", fmt.Sprintf("/queue/shuffle/%d", page)).
+			WithEmoji(ui.Emoji(ui.IconShuffle)).
+			WithDisabled(len(queue.Tracks) < 2),
+		discord.NewSecondaryButton("Repeat: "+repeatLabel(queue.Type), fmt.Sprintf("/queue/repeat/%d", page)).
+			WithEmoji(ui.Emoji(ui.IconRepeat)),
+		discord.NewDangerButton("Clear", fmt.Sprintf("/queue/clear-ask/%d", page)).
+			WithEmoji(ui.Emoji(ui.IconClear)).
+			WithDisabled(len(queue.Tracks) == 0),
+	}
+	return list, nil
+}
+
+// updateQueueList redraws the queue menu the click came from.
+func (c *commands) updateQueueList(e *handler.ComponentEvent, notice string) error {
+	list, err := c.queueList(e.Ctx, *e.GuildID(), pageVar(e.Vars), notice)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	return e.UpdateMessage(ui.UpdateList(list))
+}
+
+func (c *commands) OnQueuePage(e *handler.ComponentEvent) error {
+	return c.updateQueueList(e, "")
+}
+
+func (c *commands) OnQueueRemoveSelect(e *handler.ComponentEvent) error {
+	guildID := *e.GuildID()
+	node := c.Lavalink.ExistingPlayer(guildID).Node
+	queue, err := lavaqueue.GetQueue(e.Ctx, node, guildID)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	index := findTrackRef(queue.Tracks, selected(e))
+	if index < 0 {
+		return c.updateQueueList(e, "That song isn't in the queue any more")
+	}
+	if err = lavaqueue.RemoveQueueTrack(e.Ctx, node, guildID, index); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to remove song", err))
+	}
+	return c.updateQueueList(e, "Removed "+queue.Tracks[index].Info.Title)
+}
+
+// OnQueueJump plays a song from the queue right away, skipping the songs before it. While DJ mode applies,
+// non-DJs propose it instead, like /player skip.
+func (c *commands) OnQueueJump(e *handler.ComponentEvent) error {
+	guildID := *e.GuildID()
+	node := c.Lavalink.ExistingPlayer(guildID).Node
+	queue, err := lavaqueue.GetQueue(e.Ctx, node, guildID)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	index := findTrackRef(queue.Tracks, selected(e))
+	if index < 0 {
+		return c.updateQueueList(e, "That song isn't in the queue any more")
+	}
+	track, err := lavaqueue.QueueNextTrack(e.Ctx, node, guildID, index+1)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to play that song", err))
+	}
+	return c.updateQueueList(e, "Now playing "+track.Info.Title)
+}
+
+func (c *commands) OnQueueShuffleButton(e *handler.ComponentEvent) error {
+	if err := lavaqueue.ShuffleQueue(e.Ctx, c.Lavalink.ExistingPlayer(*e.GuildID()).Node, *e.GuildID()); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to shuffle queue", err))
+	}
+	return c.updateQueueList(e, "Shuffled the queue")
+}
+
+// OnQueueRepeatButton steps through the repeat modes: off, the song, the queue.
+func (c *commands) OnQueueRepeatButton(e *handler.ComponentEvent) error {
+	guildID := *e.GuildID()
+	node := c.Lavalink.ExistingPlayer(guildID).Node
+	queue, err := lavaqueue.GetQueue(e.Ctx, node, guildID)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	next := nextRepeat(queue.Type)
+	if _, err = lavaqueue.UpdateQueue(e.Ctx, node, guildID, lavaqueue.QueueUpdate{Type: &next}); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to update player", err))
+	}
+	return c.updateQueueList(e, "Repeat: "+repeatLabel(next))
+}
+
+// OnQueueClearAsk asks before clearing, since a long queue is a lot to lose to a misclick.
+func (c *commands) OnQueueClearAsk(e *handler.ComponentEvent) error {
+	list, err := c.queueList(e.Ctx, *e.GuildID(), pageVar(e.Vars), "")
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	list.Notice = "Clear the whole queue?"
+	list.Selects = nil
+	list.Buttons = []discord.InteractiveComponent{
+		discord.NewDangerButton("Yes, clear it", "/queue/clear-yes"),
+		discord.NewSecondaryButton("Cancel", fmt.Sprintf("/queue/page/%d", list.Page)),
+	}
+	return e.UpdateMessage(ui.UpdateList(list))
+}
+
+func (c *commands) OnQueueClearYes(e *handler.ComponentEvent) error {
+	if err := lavaqueue.ClearQueue(e.Ctx, c.Lavalink.ExistingPlayer(*e.GuildID()).Node, *e.GuildID()); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to clear queue", err))
+	}
+	return c.updateQueueList(e, "Cleared the queue")
+}
+
+func (c *commands) OnHistoryShow(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	list, err := c.historyList(e.Ctx, *e.GuildID(), 0, "")
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get history", err))
+	}
+	return e.CreateMessage(ui.CreateList(list))
+}
+
+// historyList draws a page of the songs played before, newest first, as lavaqueue keeps them.
+func (c *commands) historyList(ctx context.Context, guildID snowflake.ID, page int, notice string) (ui.List, error) {
+	tracks, err := lavaqueue.GetHistory(ctx, c.Lavalink.ExistingPlayer(guildID).Node, guildID)
+	if err != nil {
+		return ui.List{}, err
+	}
+	page, pages, start, end := ui.Paginate(len(tracks), page)
+	list := ui.List{
+		Title:  fmt.Sprintf("History · %d %s", len(tracks), songs(len(tracks))),
+		Notice: notice,
+		Empty:  "Nothing played yet.",
+		Page:   page,
+		Pages:  pages,
+		PageID: func(page int) string { return fmt.Sprintf("/queue/history/%d", page) },
+	}
+	var options []discord.StringSelectMenuOption
+	for i := start; i < end; i++ {
+		track := tracks[i]
+		list.Lines = append(list.Lines, fmt.Sprintf("`%d.` %s", i+1, ui.FormatTrack(track, 0)))
+		options = append(options, ui.Option(fmt.Sprintf("%d. %s", i+1, track.Info.Title), trackRef(i, track), track.Info.Author))
+	}
+	list.Selects = []ui.ListSelect{{CustomID: fmt.Sprintf("/queue/replay/%d", page), Placeholder: "Play a song again", Options: options}}
+	if len(tracks) > 0 {
+		list.Buttons = []discord.InteractiveComponent{
+			discord.NewSecondaryButton("Clear history", fmt.Sprintf("/queue/history-clear/%d", page)).WithEmoji(ui.Emoji(ui.IconClear)),
+		}
+	}
+	return list, nil
+}
+
+func (c *commands) updateHistoryList(e *handler.ComponentEvent, notice string) error {
+	list, err := c.historyList(e.Ctx, *e.GuildID(), pageVar(e.Vars), notice)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get history", err))
+	}
+	return e.UpdateMessage(ui.UpdateList(list))
+}
+
+func (c *commands) OnHistoryPage(e *handler.ComponentEvent) error {
+	return c.updateHistoryList(e, "")
+}
+
+// OnHistoryReplay queues a song from the history again.
+func (c *commands) OnHistoryReplay(e *handler.ComponentEvent) error {
+	guildID := *e.GuildID()
+	tracks, err := lavaqueue.GetHistory(e.Ctx, c.Lavalink.ExistingPlayer(guildID).Node, guildID)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get history", err))
+	}
+	index := findTrackRef(tracks, selected(e))
+	if index < 0 {
+		return c.updateHistoryList(e, "That song isn't in the history any more")
+	}
+	if _, err = c.QueueTracks(e.Ctx, guildID, e.User().ID, []lavalink.Track{tracks[index]}); err != nil {
+		return e.CreateMessage(ui.CreateErr("An error occurred playing the song", err))
+	}
+	return c.updateHistoryList(e, "Queued "+tracks[index].Info.Title)
+}
+
+func (c *commands) OnHistoryClearButton(e *handler.ComponentEvent) error {
+	if err := lavaqueue.ClearHistory(e.Ctx, c.Lavalink.ExistingPlayer(*e.GuildID()).Node, *e.GuildID()); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to clear history", err))
+	}
+	return c.updateHistoryList(e, "Cleared the history")
+}
+
+// nextRepeat is the repeat mode after queueType: off, the song, the queue, then off again.
+func nextRepeat(queueType lavaqueue.QueueType) lavaqueue.QueueType {
+	next := map[lavaqueue.QueueType]lavaqueue.QueueType{
+		lavaqueue.QueueTypeNormal:      lavaqueue.QueueTypeRepeatTrack,
+		lavaqueue.QueueTypeRepeatTrack: lavaqueue.QueueTypeRepeatQueue,
+		lavaqueue.QueueTypeRepeatQueue: lavaqueue.QueueTypeNormal,
+	}[queueType]
+	if next == "" {
+		return lavaqueue.QueueTypeNormal
+	}
+	return next
+}
+
+func repeatLabel(queueType lavaqueue.QueueType) string {
+	switch queueType {
+	case lavaqueue.QueueTypeRepeatTrack:
+		return "song"
+	case lavaqueue.QueueTypeRepeatQueue:
+		return "queue"
+	}
+	return "off"
+}
+
+// trackRef names a track in a select menu by its position and identifier, so a click still finds it, or knows it's
+// gone, after the list changed since the menu was drawn.
+func trackRef(index int, track lavalink.Track) string {
+	return strconv.Itoa(index) + ":" + ui.Trim(track.Info.Identifier, 90)
+}
+
+// findTrackRef returns the position of the track a trackRef names, or -1 when it's not in tracks any more.
+func findTrackRef(tracks []lavalink.Track, ref string) int {
+	indexText, identifier, _ := strings.Cut(ref, ":")
+	matches := func(track lavalink.Track) bool { return ui.Trim(track.Info.Identifier, 90) == identifier }
+	if index, err := strconv.Atoi(indexText); err == nil && index >= 0 && index < len(tracks) && matches(tracks[index]) {
+		return index
+	}
+	for i, track := range tracks {
+		if matches(track) {
+			return i
+		}
+	}
+	return -1
+}
+
+// pageVar reads the page a list menu's custom id carries, 0 when it has none.
+func pageVar(vars map[string]string) int {
+	page, _ := strconv.Atoi(vars["page"])
+	return page
+}
+
+// selected returns the first value picked in a select menu.
+func selected(e *handler.ComponentEvent) string {
+	if data, ok := e.Data.(discord.StringSelectMenuInteractionData); ok && len(data.Values) > 0 {
+		return data.Values[0]
+	}
+	return ""
+}

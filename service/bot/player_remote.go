@@ -1,0 +1,661 @@
+package bot
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/disgolink/v4/disgolink"
+	"github.com/disgoorg/disgolink/v4/lavalink"
+	"github.com/disgoorg/lavaqueue-plugin"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/nats-io/nats.go"
+	"github.com/topi314/tint"
+
+	"github.com/kittybot-org/kittybot/internal/botwire"
+	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+)
+
+// The website's music player talks to the bot over NATS, since the bot owns the Lavalink players.
+
+// searchResults caps how many tracks a search returns to the website.
+const searchResults = 20
+
+// playerEventDelay collects the changes of one action, like a skip ending a song and starting the next,
+// into one player event.
+const playerEventDelay = 250 * time.Millisecond
+
+// startPlayerRemote answers the backend's requests about the players.
+func (b *Bot) startPlayerRemote() error {
+	nc := b.remote.conn()
+	if nc == nil {
+		return errors.New("nats connection is closed")
+	}
+	if _, err := botwire.Handle(nc, botwire.SubjectStats, b.onStatsRequest); err != nil {
+		return err
+	}
+	if _, err := botwire.Handle(nc, botwire.SubjectPlayerGet, b.onPlayerGet); err != nil {
+		return err
+	}
+	if _, err := botwire.Handle(nc, botwire.SubjectPlayerCommand, b.onPlayerCommand); err != nil {
+		return err
+	}
+	if _, err := botwire.Handle(nc, botwire.SubjectPlayerSearch, b.onPlayerSearch); err != nil {
+		return err
+	}
+	_, err := nc.Subscribe(botwire.SubjectPlayerWatch, b.onPlayerWatch)
+	return err
+}
+
+func (b *Bot) onStatsRequest(ctx context.Context, request botwire.StatsRequest) botwire.StatsResponse {
+	response := botwire.StatsResponse{
+		Players:  b.ActivePlayers(),
+		Commands: len(b.commands),
+		Version:  b.Version,
+		Commit:   b.Commit,
+		Started:  b.Started,
+	}
+	if !request.Guilds {
+		return response
+	}
+	for player := range b.Lavalink.Players() {
+		entry := botwire.GuildPlayer{GuildID: player.GuildID, Playing: player.Track != nil}
+		if player.Node != nil {
+			if queue, err := lavaqueue.GetQueue(ctx, player.Node, player.GuildID); err == nil {
+				entry.QueueSize = len(queue.Tracks)
+			}
+			if history, err := lavaqueue.GetHistory(ctx, player.Node, player.GuildID); err == nil {
+				entry.HistorySize = len(history)
+			}
+		}
+		response.Guilds = append(response.Guilds, entry)
+	}
+	return response
+}
+
+func (b *Bot) onPlayerWatch(msg *nats.Msg) {
+	var watch botwire.PlayerWatch
+	if err := json.Unmarshal(msg.Data, &watch); err != nil {
+		return
+	}
+	b.watchMu.Lock()
+	b.watched[watch.GuildID] = time.Now()
+	b.watchMu.Unlock()
+}
+
+// PlayerChanged publishes the guild's player to the website soon, if someone watches it there.
+func (b *Bot) PlayerChanged(guildID snowflake.ID) {
+	b.watchMu.Lock()
+	watchedAt, ok := b.watched[guildID]
+	if !ok || time.Since(watchedAt) > 2*botwire.WatchInterval+5*time.Second {
+		delete(b.watched, guildID)
+		b.watchMu.Unlock()
+		return
+	}
+	if b.pending[guildID] {
+		b.watchMu.Unlock()
+		return
+	}
+	b.pending[guildID] = true
+	b.watchMu.Unlock()
+
+	go func() {
+		time.Sleep(playerEventDelay)
+		// A change while the player is read below publishes again.
+		b.watchMu.Lock()
+		delete(b.pending, guildID)
+		b.watchMu.Unlock()
+
+		ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
+		defer cancel()
+		player := b.playerSnapshot(ctx, guildID)
+		if nc := b.remote.conn(); nc != nil {
+			botwire.Publish(nc, botwire.PlayerEventsSubject(guildID), player)
+		}
+	}()
+}
+
+func (b *Bot) onPlayerGet(ctx context.Context, request botwire.PlayerRequest) botwire.PlayerResponse {
+	response := botwire.PlayerResponse{Player: b.playerSnapshot(ctx, request.GuildID)}
+	if request.UserID != 0 {
+		response.ViewerDJ = b.viewerIsDJ(ctx, request.GuildID, request.UserID)
+	}
+	return response
+}
+
+// viewerIsDJ reports whether the website's user is a DJ, so it shows them the proposals. Guilds without a DJ role
+// have no DJs, which spares looking the member up.
+func (b *Bot) viewerIsDJ(ctx context.Context, guildID snowflake.ID, userID snowflake.ID) bool {
+	settings, err := b.Database.GuildSettings(ctx, int64(guildID))
+	if err != nil || settings.DjRoleID <= 0 {
+		return false
+	}
+	isDJ, err := b.remoteIsDJ(ctx, guildID, userID)
+	if err != nil {
+		var wireErr *botwire.Error
+		if !errors.As(err, &wireErr) {
+			slog.ErrorContext(ctx, "failed to check DJ", slog.String("guild_id", guildID.String()), tint.Err(err))
+		}
+		return false
+	}
+	return isDJ
+}
+
+// playerSnapshot reads the guild's player, queue and history.
+func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire.Player {
+	snapshot := &botwire.Player{
+		GuildID:    guildID,
+		QueueType:  string(lavaqueue.QueueTypeNormal),
+		PositionAt: time.Now(),
+		Queue:      []botwire.Track{},
+		History:    []botwire.Track{},
+	}
+	player := b.Lavalink.ExistingPlayer(guildID)
+	snapshot.DJ = b.djSnapshot(ctx, guildID, player != nil && player.Node != nil)
+	if player == nil || player.Node == nil {
+		return snapshot
+	}
+	snapshot.Active = true
+	snapshot.Paused = player.Paused
+	snapshot.Volume = player.Volume
+	snapshot.Position = player.Position().Milliseconds()
+	if voiceState, ok := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID); ok {
+		snapshot.VoiceChannelID = voiceState.ChannelID
+	}
+	if player.Track != nil {
+		// The website saves the playing and queued songs to playlists, which needs them encoded.
+		track := wireTrack(*player.Track)
+		snapshot.Track = &track
+	}
+
+	queue, err := lavaqueue.GetQueue(ctx, player.Node, guildID)
+	if err == nil {
+		snapshot.QueueType = string(queue.Type)
+		for _, track := range queue.Tracks {
+			snapshot.Queue = append(snapshot.Queue, wireTrack(track))
+		}
+	} else if !IsNotFound(err) {
+		slog.ErrorContext(ctx, "failed to get queue", slog.String("guild_id", guildID.String()), tint.Err(err))
+	}
+	history, err := lavaqueue.GetHistory(ctx, player.Node, guildID)
+	if err == nil {
+		// Lavaqueue lists the history oldest first; the website shows the most recent first.
+		for _, track := range slices.Backward(history) {
+			snapshot.History = append(snapshot.History, wireTrack(track))
+		}
+	} else if !IsNotFound(err) {
+		slog.ErrorContext(ctx, "failed to get history", slog.String("guild_id", guildID.String()), tint.Err(err))
+	}
+	return snapshot
+}
+
+// wireTrack is a track for the website. It carries the encoded track, so the website can queue it again or save it
+// to a playlist.
+func wireTrack(track lavalink.Track) botwire.Track {
+	wire := botwire.NewTrack(track)
+	wire.RequesterID = Requester(track)
+	wire.Encoded = track.Encoded
+	return wire
+}
+
+func playerError(code botwire.ErrorCode, format string, a ...any) *botwire.Error {
+	return &botwire.Error{Code: code, Message: fmt.Sprintf(format, a...)}
+}
+
+func (b *Bot) onPlayerCommand(ctx context.Context, command botwire.PlayerCommand) botwire.PlayerResponse {
+	var (
+		message string
+		err     error
+	)
+	switch command.Action {
+	case botwire.ActionPlay:
+		message, err = b.remotePlay(ctx, command)
+	case botwire.ActionLike:
+		message, err = b.remoteLike(ctx, command)
+	case botwire.ActionProposalApprove, botwire.ActionProposalDeny:
+		message, err = b.remoteDecide(ctx, command)
+	case botwire.ActionDJMode:
+		message, err = b.remoteDJMode(ctx, command)
+	default:
+		message, err = b.remoteControl(ctx, command)
+	}
+	if err != nil {
+		var wireErr *botwire.Error
+		if !errors.As(err, &wireErr) {
+			slog.ErrorContext(ctx, "failed to run player command", slog.String("action", string(command.Action)), slog.String("guild_id", command.GuildID.String()), tint.Err(err))
+			wireErr = playerError(botwire.ErrorFailed, "Something went wrong, please try again")
+		}
+		return botwire.PlayerResponse{Error: wireErr}
+	}
+	b.PlayerChanged(command.GuildID)
+	return botwire.PlayerResponse{
+		Message:  message,
+		Player:   b.playerSnapshot(ctx, command.GuildID),
+		ViewerDJ: b.viewerIsDJ(ctx, command.GuildID, command.UserID),
+	}
+}
+
+// remotePlay queues a query or search results in the user's voice channel, like /play.
+func (b *Bot) remotePlay(ctx context.Context, command botwire.PlayerCommand) (string, error) {
+	voiceState, ok := b.Discord.Caches.VoiceState(command.GuildID, command.UserID)
+	if !ok || voiceState.ChannelID == nil {
+		return "", playerError(botwire.ErrorNotInVoice, "Join a voice channel first, then I can play there")
+	}
+	canJoin, err := b.CanJoin(command.GuildID, *voiceState.ChannelID)
+	if err != nil {
+		return "", err
+	}
+	if !canJoin {
+		return "", playerError(botwire.ErrorForbidden, "I don't have permission to join or speak in your voice channel")
+	}
+
+	player := b.Lavalink.Player(command.GuildID)
+	if player.Node == nil {
+		return "", playerError(botwire.ErrorFailed, "No music server is available right now")
+	}
+
+	var (
+		tracks      []lavalink.Track
+		description string
+	)
+	switch {
+	case len(command.Encoded) > 0:
+		tracks, err = player.Node.Rest.DecodeTracks(ctx, command.Encoded)
+	case strings.TrimSpace(command.Query) != "":
+		tracks, description, err = b.LoadQuery(ctx, player.Node, command.Query, "")
+	default:
+		return "", playerError(botwire.ErrorBadRequest, "Tell me what to play")
+	}
+	if errors.Is(err, ErrNoResults) || (err == nil && len(tracks) == 0) {
+		return "", playerError(botwire.ErrorNotFound, "No results found for %s", command.Query)
+	}
+	if err != nil {
+		return "", fmt.Errorf("load tracks: %w", err)
+	}
+
+	if err = b.ConnectVoice(ctx, command.GuildID, *voiceState.ChannelID); err != nil {
+		return "", fmt.Errorf("join voice channel: %w", err)
+	}
+	started, err := b.QueueTracks(ctx, command.GuildID, command.UserID, tracks)
+	if err != nil {
+		return "", fmt.Errorf("queue tracks: %w", err)
+	}
+
+	// The description is made for Discord's markdown.
+	description = strings.ReplaceAll(description, "`", "")
+	added := len(tracks)
+	switch {
+	case started != nil && added == 1:
+		return "Playing " + started.Info.Title, nil
+	case started != nil:
+		return fmt.Sprintf("Playing %s and added %d more to the queue%s", started.Info.Title, added-1, description), nil
+	case added == 1:
+		return "Added " + tracks[0].Info.Title + " to the queue", nil
+	default:
+		return fmt.Sprintf("Added %d songs to the queue%s", added, description), nil
+	}
+}
+
+// remoteLike adds the playing song to the user's liked songs, or removes it if it's liked already, like the like button.
+func (b *Bot) remoteLike(ctx context.Context, command botwire.PlayerCommand) (string, error) {
+	player := b.Lavalink.ExistingPlayer(command.GuildID)
+	if player == nil || player.Track == nil {
+		return "", playerError(botwire.ErrorNoPlayer, "Nothing is playing right now")
+	}
+	track := *player.Track
+
+	if track.Info.URI != nil {
+		liked, err := b.Database.FindLikedTrack(ctx, dbsqlc.FindLikedTrackParams{UserID: int64(command.UserID), Uri: *track.Info.URI})
+		if err == nil {
+			if err = b.Database.RemoveLikedTrack(ctx, dbsqlc.RemoveLikedTrackParams{ID: liked.ID, UserID: int64(command.UserID)}); err != nil {
+				return "", err
+			}
+			return "Removed " + track.Info.Title + " from your liked songs", nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
+	}
+
+	// The user data says who queued it, which doesn't belong in someone's liked songs.
+	track.UserData = nil
+	encoded, err := json.Marshal(track)
+	if err != nil {
+		return "", err
+	}
+	if err = b.Database.AddLikedTrack(ctx, dbsqlc.AddLikedTrackParams{UserID: int64(command.UserID), Track: encoded}); err != nil {
+		return "", err
+	}
+	return "Added " + track.Info.Title + " to your liked songs", nil
+}
+
+// remoteControl runs the commands that need a player and the DJ, like the /player, /filter and /queue commands.
+// While DJ mode applies, a non-DJ's command becomes a proposal, asked about in the bot's voice channel.
+func (b *Bot) remoteControl(ctx context.Context, command botwire.PlayerCommand) (string, error) {
+	player := b.Lavalink.ExistingPlayer(command.GuildID)
+	if player == nil || player.Node == nil {
+		return "", playerError(botwire.ErrorNoPlayer, "No player found")
+	}
+	roleIDs, permissions, err := b.remoteMember(ctx, command.GuildID, command.UserID)
+	if err != nil {
+		return "", err
+	}
+	if b.MayControl(ctx, command.GuildID, roleIDs, permissions) {
+		return b.RunPlayerCommand(ctx, command)
+	}
+
+	// Voice channels have a text chat, where the DJs listening see the question.
+	var channelID snowflake.ID
+	if voiceState, ok := b.Discord.Caches.VoiceState(command.GuildID, b.Discord.ApplicationID); ok && voiceState.ChannelID != nil {
+		channelID = *voiceState.ChannelID
+	}
+	proposal, created, err := b.Propose(ctx, command, channelID)
+	if err != nil {
+		return "", err
+	}
+	if !created {
+		return "A DJ was asked to " + proposal.Description + " already", nil
+	}
+	return "Asked a DJ to " + proposal.Description, nil
+}
+
+// remoteDecide approves or denies a proposal, for DJs only.
+func (b *Bot) remoteDecide(ctx context.Context, command botwire.PlayerCommand) (string, error) {
+	isDJ, err := b.remoteIsDJ(ctx, command.GuildID, command.UserID)
+	if err != nil {
+		return "", err
+	}
+	if !isDJ {
+		return "", playerError(botwire.ErrorForbidden, "Only DJs can decide on proposals")
+	}
+	approve := command.Action == botwire.ActionProposalApprove
+	decision, err := b.DecideProposal(ctx, command.GuildID, command.Proposal, command.UserID, approve, true)
+	if err != nil {
+		return "", err
+	}
+	if !approve {
+		return "Denied the proposal to " + decision.Proposal.Description, nil
+	}
+	if decision.Message != "" {
+		return decision.Message, nil
+	}
+	return "Approved the proposal to " + decision.Proposal.Description, nil
+}
+
+// remoteDJMode turns DJ mode on or off, for DJs only.
+func (b *Bot) remoteDJMode(ctx context.Context, command botwire.PlayerCommand) (string, error) {
+	settings, err := b.Database.GuildSettings(ctx, int64(command.GuildID))
+	if err != nil {
+		return "", err
+	}
+	if settings.DjRoleID <= 0 {
+		return "", playerError(botwire.ErrorBadRequest, "This server has no DJ role, set one in the settings first")
+	}
+	isDJ, err := b.remoteIsDJ(ctx, command.GuildID, command.UserID)
+	if err != nil {
+		return "", err
+	}
+	if !isDJ {
+		return "", playerError(botwire.ErrorForbidden, "Only DJs can turn DJ mode on or off")
+	}
+	if err = b.SetDJMode(ctx, command.GuildID, command.Enabled); err != nil {
+		return "", err
+	}
+	if command.Enabled {
+		return "Turned DJ mode on", nil
+	}
+	return "Turned DJ mode off", nil
+}
+
+// RunPlayerCommand changes the guild's player as the command says, without checking who sent it.
+// The website's commands and approved proposals run through it.
+func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerCommand) (string, error) {
+	player := b.Lavalink.ExistingPlayer(command.GuildID)
+	if player == nil || player.Node == nil {
+		return "", playerError(botwire.ErrorNoPlayer, "No player found")
+	}
+
+	var err error
+	guildID := command.GuildID
+	switch command.Action {
+	case botwire.ActionPause, botwire.ActionResume:
+		paused := command.Action == botwire.ActionPause
+		if err = player.Update(ctx, disgolink.WithPaused(paused)); err != nil {
+			return "", err
+		}
+		if paused {
+			return "Paused the player", nil
+		}
+		return "Resumed the player", nil
+
+	case botwire.ActionStop:
+		if err = player.Destroy(ctx); err != nil {
+			return "", err
+		}
+		if err = b.Discord.UpdateVoiceState(ctx, guildID, nil, false, false); err != nil {
+			return "", fmt.Errorf("leave voice channel: %w", err)
+		}
+		b.PlayerStopped(guildID)
+		return "Stopped the player", nil
+
+	case botwire.ActionNext:
+		track, err := lavaqueue.QueueNextTrack(ctx, player.Node, guildID, 1)
+		if IsNotFound(err) {
+			return "", playerError(botwire.ErrorNotFound, "No more songs in queue")
+		}
+		if err != nil {
+			return "", err
+		}
+		return "Playing " + track.Info.Title, nil
+
+	case botwire.ActionPrevious:
+		track, err := lavaqueue.QueuePreviousTrack(ctx, player.Node, guildID, 1)
+		if IsNotFound(err) {
+			return "", playerError(botwire.ErrorNotFound, "No songs in history")
+		}
+		if err != nil {
+			return "", err
+		}
+		return "Playing " + track.Info.Title, nil
+
+	case botwire.ActionSeek:
+		if player.Track == nil {
+			return "", playerError(botwire.ErrorNoPlayer, "Nothing is playing right now")
+		}
+		position := lavalink.Duration(max(command.Position, 0))
+		if !player.Track.Info.IsStream {
+			position = min(position, player.Track.Info.Length)
+		}
+		if err = player.Update(ctx, disgolink.WithPosition(position)); err != nil {
+			return "", err
+		}
+		return "", nil
+
+	case botwire.ActionVolume:
+		volume := min(max(command.Volume, 0), 200)
+		if err = player.Update(ctx, disgolink.WithVolume(volume)); err != nil {
+			return "", err
+		}
+		// The slider shows the volume, so like seeking this needs no toast.
+		return "", nil
+
+	case botwire.ActionQueueRemove:
+		if len(command.Indices) > 0 {
+			return b.removeQueueTracks(ctx, player.Node, guildID, command.Indices)
+		}
+		if err = lavaqueue.RemoveQueueTrack(ctx, player.Node, guildID, command.Index); err != nil {
+			if IsNotFound(err) {
+				return "", playerError(botwire.ErrorNotFound, "That song isn't in the queue anymore")
+			}
+			return "", err
+		}
+		return "Removed the song from the queue", nil
+
+	case botwire.ActionQueueMove:
+		return "", b.moveQueueTrack(ctx, player.Node, guildID, command.Index, command.To)
+
+	case botwire.ActionQueueJump:
+		if command.Index < 0 {
+			return "", playerError(botwire.ErrorNotFound, "That song isn't in the queue anymore")
+		}
+		track, err := lavaqueue.QueueNextTrack(ctx, player.Node, guildID, command.Index+1)
+		if IsNotFound(err) {
+			return "", playerError(botwire.ErrorNotFound, "That song isn't in the queue anymore")
+		}
+		if err != nil {
+			return "", err
+		}
+		return "Playing " + track.Info.Title, nil
+
+	case botwire.ActionQueueShuffle:
+		if err = lavaqueue.ShuffleQueue(ctx, player.Node, guildID); err != nil {
+			return "", err
+		}
+		return "Shuffled the queue", nil
+
+	case botwire.ActionQueueClear:
+		if err = lavaqueue.ClearQueue(ctx, player.Node, guildID); err != nil {
+			return "", err
+		}
+		return "Cleared the queue", nil
+
+	case botwire.ActionQueueType:
+		queueType := lavaqueue.QueueType(command.QueueType)
+		if !slices.Contains([]lavaqueue.QueueType{lavaqueue.QueueTypeNormal, lavaqueue.QueueTypeRepeatTrack, lavaqueue.QueueTypeRepeatQueue}, queueType) {
+			return "", playerError(botwire.ErrorBadRequest, "Unknown queue type %s", command.QueueType)
+		}
+		if _, err = lavaqueue.UpdateQueue(ctx, player.Node, guildID, lavaqueue.QueueUpdate{Type: &queueType}); err != nil {
+			return "", err
+		}
+		return "", nil
+
+	case botwire.ActionHistoryClear:
+		if err = lavaqueue.ClearHistory(ctx, player.Node, guildID); err != nil {
+			return "", err
+		}
+		return "Cleared the history", nil
+	}
+	return "", playerError(botwire.ErrorBadRequest, "Unknown action %s", command.Action)
+}
+
+// moveQueueTrack moves the queue track at from to the position to. Lavaqueue can't move a track,
+// so it replaces the whole queue with the reordered one.
+func (b *Bot) moveQueueTrack(ctx context.Context, node *disgolink.Node, guildID snowflake.ID, from int, to int) error {
+	queue, err := lavaqueue.GetQueue(ctx, node, guildID)
+	if err != nil {
+		return err
+	}
+	if from < 0 || from >= len(queue.Tracks) || to < 0 || to >= len(queue.Tracks) {
+		return playerError(botwire.ErrorNotFound, "That song isn't in the queue anymore")
+	}
+	tracks := queue.Tracks
+	track := tracks[from]
+	tracks = slices.Delete(tracks, from, from+1)
+	tracks = slices.Insert(tracks, to, track)
+
+	queueTracks := make([]lavaqueue.QueueTrack, len(tracks))
+	for i, track := range tracks {
+		queueTracks[i] = lavaqueue.QueueTrack{Encoded: track.Encoded, UserData: track.UserData}
+	}
+	_, err = lavaqueue.UpdateQueue(ctx, node, guildID, lavaqueue.QueueUpdate{Tracks: &queueTracks})
+	return err
+}
+
+// remoteMember looks the member's roles and permissions up over REST, since the website's requests come without them.
+func (b *Bot) remoteMember(ctx context.Context, guildID snowflake.ID, userID snowflake.ID) ([]snowflake.ID, discord.Permissions, error) {
+	member, err := b.Discord.Rest.GetMember(guildID, userID, rest.WithCtx(ctx))
+	if rest.IsJSONErrorCode(err, rest.JSONErrorCodeUnknownMember) {
+		return nil, 0, playerError(botwire.ErrorForbidden, "You are not a member of this server")
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("get member: %w", err)
+	}
+	permissions, err := b.Discord.Rest.GetGuildMemberPermissions(guildID, userID, rest.WithCtx(ctx))
+	if err != nil {
+		return nil, 0, fmt.Errorf("get member permissions: %w", err)
+	}
+	return member.RoleIDs, permissions, nil
+}
+
+// remoteIsDJ reports whether the website's user is a DJ, looking the member up over REST.
+func (b *Bot) remoteIsDJ(ctx context.Context, guildID snowflake.ID, userID snowflake.ID) (bool, error) {
+	roleIDs, permissions, err := b.remoteMember(ctx, guildID, userID)
+	if err != nil {
+		return false, err
+	}
+	return b.MemberIsDJ(ctx, guildID, roleIDs, permissions)
+}
+
+func (b *Bot) onPlayerSearch(ctx context.Context, request botwire.SearchRequest) botwire.SearchResponse {
+	response := botwire.SearchResponse{Tracks: []botwire.Track{}}
+	node := b.Lavalink.BestNode()
+	if node == nil {
+		response.Error = playerError(botwire.ErrorFailed, "No music server is available right now")
+		return response
+	}
+	query := strings.TrimSpace(request.Query)
+	if query == "" {
+		return response
+	}
+	query = SearchQuery(query, request.Source)
+
+	result, err := node.Rest.LoadTracks(ctx, query)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to search tracks", slog.String("query", query), tint.Err(err))
+		response.Error = playerError(botwire.ErrorFailed, "Failed to search, please try again")
+		return response
+	}
+	var tracks []lavalink.Track
+	switch data := result.Data.(type) {
+	case lavalink.Track:
+		tracks = []lavalink.Track{data}
+	case lavalink.Playlist:
+		response.Playlist = data.Info.Name
+		tracks = data.Tracks
+	case lavalink.Search:
+		tracks = data[:min(len(data), searchResults)]
+	case lavalink.Exception:
+		response.Error = playerError(botwire.ErrorFailed, "Failed to load: %s", data.Message)
+		return response
+	}
+	for _, track := range tracks {
+		response.Tracks = append(response.Tracks, wireTrack(track))
+	}
+	return response
+}
+
+// removeQueueTracks removes several queue tracks. It goes from the back, so removing one doesn't shift the indices of
+// the ones still to remove. Songs that left the queue in the meantime are skipped.
+func (b *Bot) removeQueueTracks(ctx context.Context, node *disgolink.Node, guildID snowflake.ID, indices []int) (string, error) {
+	indices = slices.Clone(indices)
+	slices.Sort(indices)
+	indices = slices.Compact(indices)
+	removed := 0
+	for i := len(indices) - 1; i >= 0; i-- {
+		if indices[i] < 0 {
+			continue
+		}
+		if err := lavaqueue.RemoveQueueTrack(ctx, node, guildID, indices[i]); err != nil {
+			if IsNotFound(err) {
+				continue
+			}
+			return "", err
+		}
+		removed++
+	}
+	if removed == 0 {
+		return "", playerError(botwire.ErrorNotFound, "Those songs aren't in the queue anymore")
+	}
+	if removed == 1 {
+		return "Removed 1 song from the queue", nil
+	}
+	return fmt.Sprintf("Removed %d songs from the queue", removed), nil
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/service/bot/ui"
@@ -19,37 +20,59 @@ import (
 // webClient calls the hastebin and translate services. Its timeout keeps a hanging service from swallowing the reply.
 var webClient = &http.Client{Timeout: 10 * time.Second}
 
-var utilityCommand = discord.SlashCommandCreate{
-	Name:        "utility",
-	Description: "Small utilities",
+var hastebinCommand = discord.SlashCommandCreate{
+	Name:        "hastebin",
+	Description: "Uploads text to hastebin",
+}
+
+var translateCommand = discord.SlashCommandCreate{
+	Name:        "translate",
+	Description: "Translates text",
 	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionSubCommand{Name: "hastebin", Description: "Uploads text to hastebin", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "text", Description: "The text to upload", Required: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "translate", Description: "Translates text", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "text", Description: "The text to translate", Required: true},
-			discord.ApplicationCommandOptionString{Name: "to", Description: "The target language, for example en", Required: true},
-			discord.ApplicationCommandOptionString{Name: "from", Description: "The source language, defaults to auto"},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "steal-emote", Description: "Adds an emote to this server", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "name", Description: "The new emote name", Required: true},
-			discord.ApplicationCommandOptionString{Name: "emote", Description: "An emote mention or name"},
-			discord.ApplicationCommandOptionString{Name: "emote-id", Description: "An emote id"},
-			discord.ApplicationCommandOptionString{Name: "url", Description: "A direct image URL"},
-		}},
+		discord.ApplicationCommandOptionString{Name: "to", Description: "The target language, for example en", Required: true, Autocomplete: true},
+		discord.ApplicationCommandOptionString{Name: "from", Description: "The source language, defaults to auto", Autocomplete: true},
 	},
 }
 
+var stealEmoteCommand = discord.SlashCommandCreate{
+	Name:                     "steal-emote",
+	Description:              "Adds an emote to this server",
+	Contexts:                 guildOnly,
+	DefaultMemberPermissions: omit.NewPtr(discord.PermissionManageGuildExpressions),
+	Options: []discord.ApplicationCommandOption{
+		discord.ApplicationCommandOptionString{Name: "name", Description: "The new emote name", Required: true},
+		discord.ApplicationCommandOptionString{Name: "emote", Description: "An emote mention or name"},
+		discord.ApplicationCommandOptionString{Name: "emote-id", Description: "An emote id"},
+		discord.ApplicationCommandOptionString{Name: "url", Description: "A direct image URL"},
+	},
+}
+
+// visibility carries a command's ephemeral option into the custom id of the modal it opens, since the modal's own
+// interaction doesn't have the option.
+func visibility(data discord.SlashCommandInteractionData) string {
+	if ephemeral, _ := data.OptBool("ephemeral"); ephemeral {
+		return "private"
+	}
+	return "public"
+}
+
 func (c *commands) OnHastebin(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	base := strings.TrimRight(c.Config.Dashboard.HastebinURL, "/")
+	// The text can span lines, which a command option can't, so ask for it in a modal.
+	return e.Modal(discord.NewModalCreate("/hastebin/"+visibility(data), "Upload to hastebin",
+		discord.NewLabel("Text", discord.NewParagraphTextInput("text")),
+	))
+}
+
+func (c *commands) OnHastebinModal(e *handler.ModalEvent) error {
+	base := strings.TrimRight(c.Config.Links.HastebinURL, "/")
 	if base == "" {
 		base = "https://hastebin.com"
 	}
 	// The upload can take longer than the three seconds Discord waits for a reply.
-	if err := e.DeferCreateMessage(false); err != nil {
+	if err := e.DeferCreateMessage(e.Vars["visibility"] == "private"); err != nil {
 		return err
 	}
-	response, err := webClient.Post(base+"/documents", "text/plain", strings.NewReader(data.String("text")))
+	response, err := webClient.Post(base+"/documents", "text/plain", strings.NewReader(e.Data.Text("text")))
 	if err != nil {
 		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to upload the text", err))
 		return err
@@ -71,9 +94,20 @@ func (c *commands) OnTranslate(data discord.SlashCommandInteractionData, e *hand
 	if from == "" {
 		from = "auto"
 	}
-	endpoint := fmt.Sprintf("https://translate.google.com/translate_a/single?client=gtx&sl=%s&tl=%s&dt=t&q=%s&ie=UTF-8&oe=UTF-8", url.QueryEscape(from), url.QueryEscape(data.String("to")), url.QueryEscape(data.String("text")))
+	// The text can span lines, which a command option can't, so ask for it in a modal. The languages ride along in
+	// the custom id, escaped so they stay one path segment each.
+	customID := fmt.Sprintf("/translate/%s/%s/%s", visibility(data), url.PathEscape(from), url.PathEscape(data.String("to")))
+	return e.Modal(discord.NewModalCreate(customID, "Translate to "+data.String("to"),
+		discord.NewLabel("Text", discord.NewParagraphTextInput("text").WithMaxLength(2000)),
+	))
+}
+
+func (c *commands) OnTranslateModal(e *handler.ModalEvent) error {
+	from, _ := url.PathUnescape(e.Vars["from"])
+	to, _ := url.PathUnescape(e.Vars["to"])
+	endpoint := fmt.Sprintf("https://translate.google.com/translate_a/single?client=gtx&sl=%s&tl=%s&dt=t&q=%s&ie=UTF-8&oe=UTF-8", url.QueryEscape(from), url.QueryEscape(to), url.QueryEscape(e.Data.Text("text")))
 	// The translation can take longer than the three seconds Discord waits for a reply.
-	if err := e.DeferCreateMessage(false); err != nil {
+	if err := e.DeferCreateMessage(e.Vars["visibility"] == "private"); err != nil {
 		return err
 	}
 	response, err := webClient.Get(endpoint)

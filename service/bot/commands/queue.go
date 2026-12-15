@@ -41,12 +41,20 @@ var queueCommand = discord.SlashCommandCreate{
 			Description: "Shows the queue",
 		},
 		discord.ApplicationCommandOptionSubCommand{
-			Name:        "type",
-			Description: "Lets you change the queue type",
+			Name:        "history",
+			Description: "Shows the songs played before",
+		},
+		discord.ApplicationCommandOptionSubCommand{
+			Name:        "clear-history",
+			Description: "Clears the songs played before",
+		},
+		discord.ApplicationCommandOptionSubCommand{
+			Name:        "repeat",
+			Description: "Sets whether the song or the queue repeats",
 			Options: []discord.ApplicationCommandOption{
 				discord.ApplicationCommandOptionString{
-					Name:        "type",
-					Description: "The type of queue",
+					Name:        "mode",
+					Description: "What repeats",
 					Required:    true,
 					Choices: []discord.ApplicationCommandOptionChoiceString{
 						{
@@ -68,32 +76,9 @@ var queueCommand = discord.SlashCommandCreate{
 	},
 }
 
-func (c *commands) OnQueueShow(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	player := c.Lavalink.ExistingPlayer(*e.GuildID())
-	queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, *e.GuildID())
-	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
-	}
-
-	if len(queue.Tracks) == 0 {
-		return e.CreateMessage(ui.Create("The queue is empty"))
-	}
-
-	content := fmt.Sprintf("Queue(`%d`):\n", len(queue.Tracks))
-	for i, track := range queue.Tracks {
-		line := fmt.Sprintf("%d. %s\n", i+1, ui.FormatTrack(track, 0))
-		if len([]rune(content))+len([]rune(line)) > 2000 {
-			break
-		}
-		content += line
-	}
-
-	return e.CreateMessage(ui.Create(content))
-}
-
 func (c *commands) OnQueueType(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	queueType := lavaqueue.QueueType(data.String("type"))
+	queueType := lavaqueue.QueueType(data.String("mode"))
 
 	if _, err := lavaqueue.UpdateQueue(e.Ctx, player.Node, *e.GuildID(), lavaqueue.QueueUpdate{
 		Type: &queueType,

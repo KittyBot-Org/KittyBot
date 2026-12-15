@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/disgoorg/disgo/discord"
@@ -9,9 +10,11 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/json"
 	"github.com/disgoorg/lavaqueue-plugin"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
 	"github.com/kittybot-org/kittybot/service/bot"
-	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -69,9 +72,10 @@ var playlistsCommand = discord.SlashCommandCreate{
 					Autocomplete: true,
 				},
 				discord.ApplicationCommandOptionString{
-					Name:        "query",
-					Description: "The link or query of the song",
-					Required:    true,
+					Name:         "query",
+					Description:  "The link or query of the song",
+					Required:     true,
+					Autocomplete: true,
 				},
 				discord.ApplicationCommandOptionString{
 					Name:        "source",
@@ -134,24 +138,6 @@ var playlistsCommand = discord.SlashCommandCreate{
 	},
 }
 
-func (c *commands) OnPlaylistsList(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	playlists, err := c.Database.GetPlaylists(e.Ctx, int64(e.User().ID))
-	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to get playlists", err))
-	}
-
-	if len(playlists) == 0 {
-		return e.CreateMessage(ui.CreateError("You have no playlists"))
-	}
-
-	content := fmt.Sprintf("Your playlists(%d):\n", len(playlists))
-	for i, playlist := range playlists {
-		content += fmt.Sprintf("%d: %s\n", i+1, playlist.Name)
-	}
-
-	return e.CreateMessage(ui.Create(content))
-}
-
 func (c *commands) OnPlaylistCreate(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	playlist, err := c.Database.CreatePlaylist(e.Ctx, dbsqlc.CreatePlaylistParams{
 		Name:   data.String("name"),
@@ -175,35 +161,20 @@ func (c *commands) OnPlaylistDelete(data discord.SlashCommandInteractionData, e 
 	return e.CreateMessage(ui.Create(fmt.Sprintf("Deleted playlist")))
 }
 
-func (c *commands) OnPlaylistShow(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	playlist, tracks, err := c.Database.LoadPlaylist(e.Ctx, int64(data.Int("playlist")))
-	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to get playlist", err))
-	}
-
-	if len(tracks) == 0 {
-		return e.CreateMessage(ui.CreateError("Playlist is empty"))
-	}
-
-	content := fmt.Sprintf("Playlist `%s`(%d):\n", playlist.Name, len(tracks))
-	for i, track := range tracks {
-		line := fmt.Sprintf("%d. %s\n", i+1, ui.FormatTrack(track, 0))
-		if len([]rune(content))+len([]rune(line)) > 2000 {
-			break
-		}
-		content += line
-	}
-
-	return e.CreateMessage(ui.Create(content))
-}
-
 func (c *commands) OnPlaylistPlay(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	voiceState, ok := c.Discord.Caches.VoiceState(*e.GuildID(), e.User().ID)
 	if !ok {
 		return e.CreateMessage(ui.CreateError("You are not in a voice channel"))
 	}
 
-	playlist, tracks, err := c.Database.LoadPlaylist(e.Ctx, int64(data.Int("playlist")))
+	playlistID := int64(data.Int("playlist"))
+	// Anyone can type a playlist's id, so only the user's own playlists and those shared with this server play.
+	if ok, err := c.canPlayPlaylist(e.Ctx, e.User().ID, *e.GuildID(), playlistID); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get playlist", err))
+	} else if !ok {
+		return e.CreateMessage(ui.CreateError("That isn't one of your playlists or one shared with this server"))
+	}
+	playlist, tracks, err := c.Database.LoadPlaylist(e.Ctx, playlistID)
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get playlist", err))
 	}
@@ -241,13 +212,8 @@ func (c *commands) OnPlaylistAdd(data discord.SlashCommandInteractionData, e *ha
 	playlistID := data.Int("playlist")
 	query := data.String("query")
 
-	if !urlPattern.MatchString(query) && !searchPattern.MatchString(query) {
-		if source, ok := data.OptString("source"); ok {
-			query = lavalink.SearchType(source).Apply(query)
-		} else {
-			query = lavalink.SearchTypeYouTube.Apply(query)
-		}
-	}
+	source, _ := data.OptString("source")
+	query = bot.SearchQuery(query, source)
 
 	if err := e.DeferCreateMessage(false); err != nil {
 		return err
@@ -290,7 +256,7 @@ func (c *commands) OnPlaylistAdd(data discord.SlashCommandInteractionData, e *ha
 func (c *commands) OnPlaylistRemove(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	trackID := data.Int("song")
 
-	if err := c.Database.RemovePlaylistTrack(e.Ctx, int64(trackID)); err != nil {
+	if err := c.Database.RemovePlaylistTrack(e.Ctx, dbsqlc.RemovePlaylistTrackParams{ID: int64(trackID), UserID: int64(e.User().ID)}); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to remove song from playlist", err))
 	}
 
@@ -322,7 +288,7 @@ func (c *commands) OnPlaylistRemoveAutocomplete(e *handler.AutocompleteEvent) er
 
 	choices := make([]discord.AutocompleteChoice, len(rows))
 	for i, row := range rows {
-		song, err := decodeTrack(row.Track)
+		song, err := bot.DecodeTrack(row.Track)
 		if err != nil {
 			return e.AutocompleteResult(nil)
 		}
@@ -335,9 +301,13 @@ func (c *commands) OnPlaylistRemoveAutocomplete(e *handler.AutocompleteEvent) er
 }
 
 func (c *commands) OnPlaylistAutocomplete(e *handler.AutocompleteEvent) error {
+	// /playlists add also has the song to add, which autocompletes like /play.
+	if e.Data.Focused().Name == "query" {
+		return c.OnPlayerPlayAutocomplete(e)
+	}
 	playlists, err := c.Database.SearchPlaylists(e.Ctx, dbsqlc.SearchPlaylistsParams{
 		UserID:      int64(e.User().ID),
-		Query:       e.Data.String("track"),
+		Query:       e.Data.String("playlist"),
 		ResultLimit: 25,
 	})
 	if err != nil {
@@ -349,6 +319,46 @@ func (c *commands) OnPlaylistAutocomplete(e *handler.AutocompleteEvent) error {
 		choices[i] = discord.AutocompleteChoiceInt{
 			Name:  ui.Trim(playlist.Name, 100),
 			Value: int(playlist.ID),
+		}
+	}
+	return e.AutocompleteResult(choices)
+}
+
+// canPlayPlaylist reports whether the user may play a playlist in a server: their own, or one shared with it.
+func (c *commands) canPlayPlaylist(ctx context.Context, userID snowflake.ID, guildID snowflake.ID, playlistID int64) (bool, error) {
+	shared, err := c.Database.IsPlaylistSharedWithGuild(ctx, dbsqlc.IsPlaylistSharedWithGuildParams{PlaylistID: playlistID, GuildID: int64(guildID)})
+	if err != nil || shared {
+		return shared, err
+	}
+	playlist, err := c.Database.GetPlaylist(ctx, playlistID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && playlist.UserID == int64(userID), err
+}
+
+// OnPlaylistPlayAutocomplete offers the user's playlists, then the ones others shared with this server.
+func (c *commands) OnPlaylistPlayAutocomplete(e *handler.AutocompleteEvent) error {
+	query := e.Data.String("playlist")
+	own, err := c.Database.SearchPlaylists(e.Ctx, dbsqlc.SearchPlaylistsParams{UserID: int64(e.User().ID), Query: query, ResultLimit: 25})
+	if err != nil {
+		return e.AutocompleteResult(nil)
+	}
+	choices := make([]discord.AutocompleteChoice, 0, 25)
+	for _, playlist := range own {
+		choices = append(choices, discord.AutocompleteChoiceInt{Name: ui.Trim(playlist.Name, 100), Value: int(playlist.ID)})
+	}
+	if e.GuildID() != nil && len(choices) < 25 {
+		shared, err := c.Database.SearchGuildPlaylists(e.Ctx, dbsqlc.SearchGuildPlaylistsParams{
+			GuildID:     int64(*e.GuildID()),
+			UserID:      int64(e.User().ID),
+			Query:       query,
+			ResultLimit: int32(25 - len(choices)),
+		})
+		if err == nil {
+			for _, playlist := range shared {
+				choices = append(choices, discord.AutocompleteChoiceInt{Name: ui.Trim(playlist.Name+" (shared in this server)", 100), Value: int(playlist.ID)})
+			}
 		}
 	}
 	return e.AutocompleteResult(choices)

@@ -1,38 +1,43 @@
 package commands
 
 import (
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/omit"
 
+	"github.com/kittybot-org/kittybot/internal/moderation"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
-var adminCommand = discord.SlashCommandCreate{
-	Name:        "admin",
-	Description: "Moderation commands",
+// modCommand holds the moderation commands. The bans, kicks and reports each check their own permission too.
+var modCommand = discord.SlashCommandCreate{
+	Name:                     "mod",
+	Description:              "Moderates members and their reports",
+	Contexts:                 guildOnly,
+	DefaultMemberPermissions: omit.NewPtr(moderation.ModeratorPermissions),
 	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionSubCommandGroup{
-			Name:        "ban",
-			Description: "Manage bans",
-			Options: []discord.ApplicationCommandOptionSubCommand{
-				{Name: "add", Description: "Bans a member", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionUser{Name: "user", Description: "The user to ban", Required: true},
-					discord.ApplicationCommandOptionString{Name: "reason", Description: "The ban reason"},
-				}},
-				{Name: "remove", Description: "Removes a ban", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionUser{Name: "user", Description: "The user to unban", Required: true},
-				}},
-				{Name: "list", Description: "Lists bans"},
-			},
-		},
+		discord.ApplicationCommandOptionSubCommand{Name: "ban", Description: "Bans a member", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionUser{Name: "user", Description: "The user to ban", Required: true},
+			discord.ApplicationCommandOptionString{Name: "reason", Description: "The ban reason, for the audit log"},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "unban", Description: "Removes a ban", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionUser{Name: "user", Description: "The user to unban", Required: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "bans", Description: "Lists the bans"},
 		discord.ApplicationCommandOptionSubCommand{Name: "kick", Description: "Kicks a member", Options: []discord.ApplicationCommandOption{
 			discord.ApplicationCommandOptionUser{Name: "user", Description: "The user to kick", Required: true},
-			discord.ApplicationCommandOptionString{Name: "reason", Description: "The kick reason"},
+			discord.ApplicationCommandOptionString{Name: "reason", Description: "The kick reason, for the audit log"},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "reports", Description: "Shows the reports about a member, or one of them", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionUser{Name: "user", Description: "The reported member", Required: true},
+			discord.ApplicationCommandOptionInt{Name: "report", Description: "One report. Omit to list them all", Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "delete-reports", Description: "Deletes the reports about a member, or one of them", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionUser{Name: "user", Description: "The reported member", Required: true},
+			discord.ApplicationCommandOptionInt{Name: "report", Description: "One report. Omit to delete them all", Autocomplete: true},
 		}},
 	},
 }
@@ -57,28 +62,6 @@ func (c *commands) OnAdminBanRemove(data discord.SlashCommandInteractionData, e 
 		return e.CreateMessage(ui.CreateErr("Failed to unban that user", err))
 	}
 	return e.CreateMessage(ui.Createf("Unbanned %s", user.Mention()))
-}
-
-func (c *commands) OnAdminBanList(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	if !hasPerm(e, discord.PermissionBanMembers) {
-		return e.CreateMessage(ui.CreateError("You need the Ban Members permission"))
-	}
-	bans, err := c.Discord.Rest.GetBans(*e.GuildID(), 0, 0, 100)
-	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to list bans", err))
-	}
-	if len(bans) == 0 {
-		return e.CreateMessage(ui.Create("No bans"))
-	}
-	var lines []string
-	for _, ban := range bans {
-		reason := ""
-		if ban.Reason != nil {
-			reason = *ban.Reason
-		}
-		lines = append(lines, fmt.Sprintf("%s - %s", ban.User.Tag(), reason))
-	}
-	return e.CreateMessage(ui.Create(strings.Join(lines, "\n")))
 }
 
 func (c *commands) OnAdminKick(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {

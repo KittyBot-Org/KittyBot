@@ -15,19 +15,23 @@ import (
 )
 
 var Commands = []discord.ApplicationCommandCreate{
-	pingCommand,
-	playerCommand,
-	queueCommand,
-	historyCommand,
+	playCommand,
+	withEphemeral(playerCommand, "status"),
+	filterCommand,
+	withEphemeral(queueCommand, "show", "history"),
 	playlistsCommand,
 	likedSongsCommand,
-	settingsCommand,
-	adminCommand,
+	withEphemeral(tagCommand),
 	tagsCommand,
-	notificationCommand,
-	nekoCommand,
-	utilityCommand,
-	infoCommand,
+	reportUserCommand,
+	reportMessageCommand,
+	reportUserAppCommand,
+	modCommand,
+	settingsCommand,
+	withEphemeral(botCommand),
+	withEphemeral(hastebinCommand),
+	withEphemeral(translateCommand),
+	stealEmoteCommand,
 }
 
 type commands struct {
@@ -41,64 +45,82 @@ func New(b *bot.Bot) handler.Router {
 	router.Error(onInteractionError)
 	router.NotFound(cmds.onInteractionNotFound)
 	router.Use(middleware.Go)
+	router.Use(ephemeralReplies)
 	router.Use(autoDefer)
-	router.SlashCommand("/ping", cmds.OnPing)
-	router.Route("/music", func(r handler.Router) {
-		r.SlashCommand("/play", cmds.OnPlayerPlay)
-		r.Autocomplete("/play", cmds.OnPlayerPlayAutocomplete)
+	router.Use(cmds.notifyPlayer)
+	router.SlashCommand("/play", cmds.OnPlayerPlay)
+	router.Autocomplete("/play", cmds.OnPlayerPlayAutocomplete)
+	router.Route("/player", func(r handler.Router) {
+		// DJ mode can be turned off and on without a player.
+		r.SlashCommand("/dj-mode", cmds.OnPlayerDJMode)
 		r.Group(func(r handler.Router) {
 			r.Use(cmds.OnHasPlayer)
-			r.Use(cmds.OnDJ)
+			r.Use(cmds.OnDJMode)
 			r.SlashCommand("/status", cmds.OnPlayerStatus)
 			r.SlashCommand("/pause", cmds.OnPlayerPause)
 			r.SlashCommand("/resume", cmds.OnPlayerResume)
 			r.SlashCommand("/stop", cmds.OnPlayerStop)
-			r.SlashCommand("/next", cmds.OnPlayerNext)
+			r.SlashCommand("/skip", cmds.OnPlayerNext)
 			r.SlashCommand("/previous", cmds.OnPlayerPrevious)
 			r.SlashCommand("/volume", cmds.OnPlayerVolume)
-			r.SlashCommand("/bass-boost", cmds.OnPlayerBassBoost)
 			r.SlashCommand("/seek", cmds.OnPlayerSeek)
 			r.SlashCommand("/forward", cmds.OnPlayerForward)
 			r.SlashCommand("/rewind", cmds.OnPlayerRewind)
-			r.Route("/filter", func(r handler.Router) {
-				r.SlashCommand("/equalizer", cmds.OnFilterEqualizer)
-				r.SlashCommand("/karaoke", cmds.OnFilterKaraoke)
-				r.SlashCommand("/timescale", cmds.OnFilterTimescale)
-				r.SlashCommand("/tremolo", cmds.OnFilterTremolo)
-				r.SlashCommand("/vibrato", cmds.OnFilterVibrato)
-				r.SlashCommand("/rotation", cmds.OnFilterRotation)
-				r.SlashCommand("/distortion", cmds.OnFilterDistortion)
-				r.SlashCommand("/channel-mix", cmds.OnFilterChannelMix)
-				r.SlashCommand("/low-pass", cmds.OnFilterLowPass)
-				r.SlashCommand("/clear", cmds.OnFilterClear)
-			})
 
+			// The buttons of the now playing message.
 			r.Component("/previous", cmds.OnPlayerPreviousButton)
 			r.Component("/pause_play", cmds.OnPlayerPlayPauseButton)
 			r.Component("/next", cmds.OnPlayerNextButton)
 			r.Component("/stop", cmds.OnPlayerStopButton)
 		})
 	})
+	// The approve and deny buttons of a proposal, which non-DJs make while DJ mode applies.
+	router.Component("/dj/proposal/{id}/{decision}", cmds.OnProposalDecision)
+	router.Route("/filter", func(r handler.Router) {
+		r.Use(cmds.OnHasPlayer)
+		r.Use(cmds.OnDJMode)
+		r.SlashCommand("/bass-boost", cmds.OnPlayerBassBoost)
+		r.SlashCommand("/equalizer", cmds.OnFilterEqualizer)
+		r.SlashCommand("/karaoke", cmds.OnFilterKaraoke)
+		r.SlashCommand("/timescale", cmds.OnFilterTimescale)
+		r.SlashCommand("/tremolo", cmds.OnFilterTremolo)
+		r.SlashCommand("/vibrato", cmds.OnFilterVibrato)
+		r.SlashCommand("/rotation", cmds.OnFilterRotation)
+		r.SlashCommand("/distortion", cmds.OnFilterDistortion)
+		r.SlashCommand("/channel-mix", cmds.OnFilterChannelMix)
+		r.SlashCommand("/low-pass", cmds.OnFilterLowPass)
+		r.SlashCommand("/clear", cmds.OnFilterClear)
+	})
 	router.Route("/queue", func(r handler.Router) {
 		r.Use(cmds.OnHasPlayer)
+		r.Use(cmds.OnDJMode)
 		r.SlashCommand("/clear", cmds.OnQueueClear)
 		r.SlashCommand("/remove", cmds.OnQueueRemove)
 		r.Autocomplete("/remove", cmds.OnQueueAutocomplete)
 		r.SlashCommand("/shuffle", cmds.OnQueueShuffle)
 		r.SlashCommand("/show", cmds.OnQueueShow)
-		r.SlashCommand("/type", cmds.OnQueueType)
-	})
-	router.Route("/history", func(r handler.Router) {
-		r.Use(cmds.OnHasPlayer)
-		r.SlashCommand("/clear", cmds.OnHistoryClear)
-		r.SlashCommand("/show", cmds.OnHistoryShow)
+		r.SlashCommand("/repeat", cmds.OnQueueType)
+		r.SlashCommand("/history", cmds.OnHistoryShow)
+		r.SlashCommand("/clear-history", cmds.OnHistoryClear)
+
+		// The queue and history menus.
+		r.Component("/page/{page}", cmds.OnQueuePage)
+		r.Component("/jump/{page}", cmds.OnQueueJump)
+		r.Component("/remove/{page}", cmds.OnQueueRemoveSelect)
+		r.Component("/shuffle/{page}", cmds.OnQueueShuffleButton)
+		r.Component("/repeat/{page}", cmds.OnQueueRepeatButton)
+		r.Component("/clear-ask/{page}", cmds.OnQueueClearAsk)
+		r.Component("/clear-yes", cmds.OnQueueClearYes)
+		r.Component("/history/{page}", cmds.OnHistoryPage)
+		r.Component("/replay/{page}", cmds.OnHistoryReplay)
+		r.Component("/history-clear/{page}", cmds.OnHistoryClearButton)
 	})
 	router.Route("/playlists", func(r handler.Router) {
 		r.SlashCommand("/list", cmds.OnPlaylistsList)
 		r.SlashCommand("/show", cmds.OnPlaylistShow)
 		r.Autocomplete("/show", cmds.OnPlaylistAutocomplete)
 		r.SlashCommand("/play", cmds.OnPlaylistPlay)
-		r.Autocomplete("/play", cmds.OnPlaylistAutocomplete)
+		r.Autocomplete("/play", cmds.OnPlaylistPlayAutocomplete)
 		r.SlashCommand("/create", cmds.OnPlaylistCreate)
 		r.SlashCommand("/delete", cmds.OnPlaylistDelete)
 		r.Autocomplete("/delete", cmds.OnPlaylistAutocomplete)
@@ -106,76 +128,126 @@ func New(b *bot.Bot) handler.Router {
 		r.Autocomplete("/add", cmds.OnPlaylistAutocomplete)
 		r.SlashCommand("/remove", cmds.OnPlaylistRemove)
 		r.Autocomplete("/remove", cmds.OnPlaylistRemoveAutocomplete)
+
+		// The playlist menus.
+		r.Component("/list/{page}", cmds.OnPlaylistsPage)
+		r.Component("/open", cmds.OnPlaylistOpen)
+		r.Component("/{playlist}/page/{page}", cmds.OnPlaylistPage)
+		r.Component("/{playlist}/remove/{page}", cmds.OnPlaylistRemoveSelect)
+		r.Component("/{playlist}/play", cmds.OnPlaylistPlayButton)
+		r.Component("/{playlist}/delete-ask/{page}", cmds.OnPlaylistDeleteAsk)
+		r.Component("/{playlist}/delete-yes", cmds.OnPlaylistDeleteYes)
 	})
 	router.Route("/liked-songs", func(r handler.Router) {
 		r.SlashCommand("/show", cmds.OnLikedSongsShow)
-		// r.SlashCommand("/add", cmds.OnLikedSongsAdd)
 		r.SlashCommand("/remove", cmds.OnLikedSongsRemove)
 		r.Autocomplete("/remove", cmds.OnLikedSongsAutocomplete)
 		r.SlashCommand("/clear", cmds.OnLikedSongsClear)
 		r.Component("/add", cmds.OnLikedSongsAddButton)
+
+		// The liked songs menu.
+		r.Component("/page/{page}", cmds.OnLikedSongsPage)
+		r.Component("/play", cmds.OnLikedSongsPlaySelect)
+		r.Component("/play-all", cmds.OnLikedSongsPlayAll)
+		r.Component("/remove/{page}", cmds.OnLikedSongsRemoveSelect)
+		r.Component("/clear-ask/{page}", cmds.OnLikedSongsClearAsk)
+		r.Component("/clear-yes", cmds.OnLikedSongsClearYes)
 	})
-	router.Route("/settings", func(r handler.Router) {
-		r.SlashCommand("/list", cmds.OnSettingsList)
-		r.SlashCommand("/joinmessage", cmds.OnSettingsJoin)
-		r.SlashCommand("/leavemessage", cmds.OnSettingsLeave)
-		r.SlashCommand("/announcementchannel", cmds.OnSettingsAnnouncement)
-		r.SlashCommand("/djrole", cmds.OnSettingsDJRole)
-		r.SlashCommand("/nsfw", cmds.OnSettingsNSFW)
-		r.SlashCommand("/rolesaver", cmds.OnSettingsRoleSaver)
-	})
-	router.Route("/admin", func(r handler.Router) {
-		r.Route("/ban", func(r handler.Router) {
-			r.SlashCommand("/add", cmds.OnAdminBanAdd)
-			r.SlashCommand("/remove", cmds.OnAdminBanRemove)
-			r.SlashCommand("/list", cmds.OnAdminBanList)
-		})
-		r.SlashCommand("/kick", cmds.OnAdminKick)
-	})
+	router.SlashCommand("/tag", cmds.OnTagSend)
+	router.Autocomplete("/tag", cmds.OnTagAutocomplete)
 	router.Route("/tags", func(r handler.Router) {
 		r.SlashCommand("/create", cmds.OnTagCreate)
+		r.Modal("/create/{name}", cmds.OnTagCreateModal)
 		r.SlashCommand("/delete", cmds.OnTagDelete)
 		r.Autocomplete("/delete", cmds.OnTagAutocomplete)
 		r.SlashCommand("/edit", cmds.OnTagEdit)
+		r.Modal("/edit/{name}", cmds.OnTagEditModal)
 		r.Autocomplete("/edit", cmds.OnTagAutocomplete)
 		r.SlashCommand("/info", cmds.OnTagInfo)
 		r.Autocomplete("/info", cmds.OnTagAutocomplete)
 		r.SlashCommand("/list", cmds.OnTagList)
 		r.SlashCommand("/search", cmds.OnTagSearch)
+		r.Autocomplete("/search", cmds.OnTagSearchAutocomplete)
 		r.SlashCommand("/publish", cmds.OnTagPublish)
 		r.Autocomplete("/publish", cmds.OnTagAutocomplete)
+		r.Modal("/publish/{name}", cmds.OnTagPublishModal)
 		r.SlashCommand("/unpublish", cmds.OnTagUnpublish)
 		r.Autocomplete("/unpublish", cmds.OnTagAutocomplete)
-		r.SlashCommand("/send", cmds.OnTagSend)
-		r.Autocomplete("/send", cmds.OnTagAutocomplete)
+
+		// The tag list and tag card menus.
+		r.Component("/list/{page}", cmds.OnTagListPage)
+		r.Component("/search/{page}/{query}", cmds.OnTagSearchPage)
+		r.Component("/open", cmds.OnTagOpen)
+		r.Component("/card/{name}/show", cmds.OnTagCardShow)
+		r.Component("/card/{name}/send", cmds.OnTagCardSend)
+		r.Component("/card/{name}/edit", cmds.OnTagCardEdit)
+		r.Component("/card/{name}/publish", cmds.OnTagCardPublish)
+		r.Component("/card/{name}/unpublish", cmds.OnTagCardUnpublish)
+		r.Component("/card/{name}/delete-ask", cmds.OnTagCardDeleteAsk)
+		r.Component("/card/{name}/delete-yes", cmds.OnTagCardDeleteYes)
 	})
-	router.Route("/notification", func(r handler.Router) {
-		r.SlashCommand("/create", cmds.OnNotificationCreate)
-		r.SlashCommand("/delete", cmds.OnNotificationDelete)
-		r.SlashCommand("/list", cmds.OnNotificationList)
+	router.SlashCommand("/report", cmds.OnReportUser)
+	router.Modal("/report/{user}", cmds.OnReportUserModal)
+	router.MessageCommand("/Report message", cmds.OnReportMessage)
+	router.UserCommand("/Report user", cmds.OnReportUserApp)
+	router.Route("/mod", func(r handler.Router) {
+		r.SlashCommand("/ban", cmds.OnAdminBanAdd)
+		r.SlashCommand("/unban", cmds.OnAdminBanRemove)
+		r.SlashCommand("/bans", cmds.OnAdminBanList)
+		r.SlashCommand("/kick", cmds.OnAdminKick)
+		r.SlashCommand("/reports", cmds.OnModReports)
+		r.Autocomplete("/reports", cmds.OnReportsAutocomplete)
+		r.SlashCommand("/delete-reports", cmds.OnModDeleteReports)
+		r.Autocomplete("/delete-reports", cmds.OnReportsAutocomplete)
+
+		// The ban and report lists.
+		r.Component("/bans/{page}", cmds.OnModBansPage)
+		r.Component("/unban/{page}", cmds.OnModUnbanSelect)
+		r.Component("/reports/{user}/{page}", cmds.OnModReportsPage)
+		r.Component("/report-open/{user}/{page}", cmds.OnModReportOpen)
 	})
-	router.Route("/neko", func(r handler.Router) {
-		for _, name := range []string{"bite", "cuddle", "feed", "hug", "kiss", "lick", "neko", "pat", "poke", "slap", "tickle"} {
-			r.SlashCommand("/"+name, cmds.OnNeko)
-		}
+	// The buttons, menu and modals of a report's log message. Their custom ids stay under /reports, so log messages
+	// posted before /mod existed keep working.
+	router.Route("/reports", func(r handler.Router) {
+		r.Component("/{id}/confirm", cmds.OnReportConfirm)
+		r.Component("/{id}/delete", cmds.OnReportDelete)
+		r.SelectMenuComponent("/{id}/action", cmds.OnReportAction)
+		r.Modal("/{id}/act/{action}", cmds.OnReportActionModal)
 	})
-	router.Route("/utility", func(r handler.Router) {
-		r.SlashCommand("/hastebin", cmds.OnHastebin)
-		r.SlashCommand("/translate", cmds.OnTranslate)
-		r.SlashCommand("/steal-emote", cmds.OnStealEmote)
+	router.Route("/settings", func(r handler.Router) {
+		r.SlashCommand("/", cmds.OnSettings)
+		r.Component("/toggle/{column}", cmds.OnSettingsToggle)
+		r.Component("/edit/{column}", cmds.OnSettingsEdit)
+		r.Component("/channel/{column}", cmds.OnSettingsChannel)
+		r.Component("/role/{column}", cmds.OnSettingsRole)
+		r.Modal("/message/{column}", cmds.OnSettingsMessageModal)
 	})
-	router.Route("/info", func(r handler.Router) {
-		r.SlashCommand("/help", cmds.OnInfoHelp)
-		r.SlashCommand("/info", cmds.OnInfoInfo)
-		r.SlashCommand("/avatar", cmds.OnInfoAvatar)
-		r.SlashCommand("/servericon", cmds.OnInfoServerIcon)
-		r.SlashCommand("/serverbanner", cmds.OnInfoServerBanner)
-		r.SlashCommand("/uptime", cmds.OnInfoUptime)
-		r.SlashCommand("/vote", cmds.OnInfoVote)
-		r.SlashCommand("/privacy", cmds.OnInfoPrivacy)
-		r.SlashCommand("/commands", cmds.OnInfoCommands)
-		r.SlashCommand("/dashboard", cmds.OnInfoDashboard)
+	router.Route("/bot", func(r handler.Router) {
+		r.SlashCommand("/about", cmds.OnBotAbout)
+		r.SlashCommand("/help", cmds.OnBotHelp)
+		r.Component("/help", cmds.OnBotHelpSelect)
+		r.SlashCommand("/ping", cmds.OnBotPing)
+		r.SlashCommand("/uptime", cmds.OnBotUptime)
+		r.SlashCommand("/vote", cmds.OnBotVote)
+		r.SlashCommand("/privacy", cmds.OnBotPrivacy)
+		r.SlashCommand("/dashboard", cmds.OnBotDashboard)
 	})
+	router.SlashCommand("/hastebin", cmds.OnHastebin)
+	router.Modal("/hastebin/{visibility}", cmds.OnHastebinModal)
+	router.SlashCommand("/translate", cmds.OnTranslate)
+	router.Autocomplete("/translate", cmds.OnTranslateAutocomplete)
+
+	// The music value autocompletes sit outside their routes: the player and DJ middlewares there answer with a
+	// message, which an autocomplete can't show. A route only takes the interactions one of its own routes matches.
+	router.Autocomplete("/player/volume", cmds.OnPlayerVolumeAutocomplete)
+	router.Autocomplete("/player/seek", cmds.OnPlayerSeekAutocomplete)
+	router.Autocomplete("/player/forward", cmds.OnPlayerSkipTimeAutocomplete)
+	router.Autocomplete("/player/rewind", cmds.OnPlayerSkipTimeAutocomplete)
+	for _, filter := range []string{"equalizer", "karaoke", "timescale", "tremolo", "vibrato", "rotation", "distortion", "channel-mix", "low-pass"} {
+		router.Autocomplete("/filter/"+filter, cmds.OnFilterAutocomplete)
+	}
+	router.Modal("/translate/{visibility}/{from}/{to}", cmds.OnTranslateModal)
+	router.SlashCommand("/steal-emote", cmds.OnStealEmote)
 
 	return router
 }

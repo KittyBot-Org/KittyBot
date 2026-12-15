@@ -11,7 +11,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
 )
 
 var joinMessages = []string{
@@ -34,7 +34,7 @@ var leaveMessages = []string{
 }
 
 func (b *Bot) onMemberJoin(e *events.GuildMemberJoin) {
-	settings, err := b.guild(context.Background(), e.GuildID)
+	settings, err := b.Database.GuildSettings(context.Background(), int64(e.GuildID))
 	if err != nil {
 		return
 	}
@@ -55,7 +55,7 @@ func (b *Bot) onMemberJoin(e *events.GuildMemberJoin) {
 }
 
 func (b *Bot) onMemberLeave(e *events.GuildMemberLeave) {
-	settings, err := b.guild(context.Background(), e.GuildID)
+	settings, err := b.Database.GuildSettings(context.Background(), int64(e.GuildID))
 	if err != nil || !settings.LeaveMessagesEnabled {
 		return
 	}
@@ -100,13 +100,6 @@ func (b *Bot) restoreRoles(guildID snowflake.ID, userID snowflake.ID) {
 			slog.Debug("failed to restore role", slog.String("role", snowflake.ID(roleID).String()), tint.Err(err))
 		}
 	}
-}
-
-func (b *Bot) guild(ctx context.Context, guildID snowflake.ID) (dbsqlc.Guild, error) {
-	if err := b.Database.EnsureGuild(ctx, int64(guildID)); err != nil {
-		return dbsqlc.Guild{}, err
-	}
-	return b.Database.GetGuild(ctx, int64(guildID))
 }
 
 func storedID(id int64) snowflake.ID {

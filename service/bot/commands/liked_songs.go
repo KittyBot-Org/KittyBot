@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 
 	"github.com/disgoorg/disgo/discord"
@@ -12,7 +11,8 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/kittybot-org/kittybot/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -24,17 +24,6 @@ var likedSongsCommand = discord.SlashCommandCreate{
 	Name:        "liked-songs",
 	Description: "Shows your liked songs.",
 	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionSubCommand{
-			Name:        "add",
-			Description: "Adds a song to your liked songs.",
-			Options: []discord.ApplicationCommandOption{
-				discord.ApplicationCommandOptionString{
-					Name:        "query",
-					Description: "The song to add.",
-					Required:    true,
-				},
-			},
-		},
 		discord.ApplicationCommandOptionSubCommand{
 			Name:        "remove",
 			Description: "Removes a song from your liked songs.",
@@ -136,10 +125,10 @@ func (c *commands) OnLikedSongsAddButton(e *handler.ComponentEvent) error {
 		return err
 	}
 
-	if err = c.Database.RemoveLikedTrack(e.Ctx, likedTrack.ID); err != nil {
+	if err = c.Database.RemoveLikedTrack(e.Ctx, dbsqlc.RemoveLikedTrackParams{ID: likedTrack.ID, UserID: int64(e.User().ID)}); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to remove song from your liked songs", err))
 	}
-	removed, err := decodeTrack(likedTrack.Track)
+	removed, err := bot.DecodeTrack(likedTrack.Track)
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to remove song from your liked songs", err))
 	}
@@ -149,35 +138,10 @@ func (c *commands) OnLikedSongsAddButton(e *handler.ComponentEvent) error {
 	return e.CreateMessage(create)
 }
 
-func (c *commands) OnLikedSongsShow(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	likedTracks, err := c.Database.GetLikedTracks(e.Ctx, int64(e.User().ID))
-	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to get liked songs", err))
-	}
-
-	if len(likedTracks) == 0 {
-		return e.CreateMessage(ui.CreateError("You don't have any liked songs."))
-	}
-
-	content := fmt.Sprintf("Liked Songs(`%d`):\n", len(likedTracks))
-	for i, row := range likedTracks {
-		track, err := decodeTrack(row.Track)
-		if err != nil {
-			return e.CreateMessage(ui.CreateErr("Failed to get liked songs", err))
-		}
-		line := fmt.Sprintf("%d. %s\n", i+1, ui.FormatTrack(track, 0))
-		if len([]rune(content))+len([]rune(line)) > 2000 {
-			break
-		}
-		content += line
-	}
-	return e.CreateMessage(ui.Create(content))
-}
-
 func (c *commands) OnLikedSongsRemove(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	trackID := data.Int("song")
 
-	if err := c.Database.RemoveLikedTrack(e.Ctx, int64(trackID)); err != nil {
+	if err := c.Database.RemoveLikedTrack(e.Ctx, dbsqlc.RemoveLikedTrackParams{ID: int64(trackID), UserID: int64(e.User().ID)}); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to remove song from your liked songs", err))
 	}
 
@@ -197,7 +161,7 @@ func (c *commands) OnLikedSongsAutocomplete(e *handler.AutocompleteEvent) error 
 
 	choices := make([]discord.AutocompleteChoice, len(likedTracks))
 	for i, row := range likedTracks {
-		track, err := decodeTrack(row.Track)
+		track, err := bot.DecodeTrack(row.Track)
 		if err != nil {
 			return e.AutocompleteResult(nil)
 		}

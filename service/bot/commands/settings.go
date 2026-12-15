@@ -9,113 +9,227 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 var settingsCommand = discord.SlashCommandCreate{
 	Name:                     "settings",
-	Description:              "View or change guild settings",
+	Description:              "Opens the settings panel of this server",
 	DefaultMemberPermissions: omit.NewPtr(discord.PermissionManageGuild),
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionSubCommand{Name: "list", Description: "Lists the current settings"},
-		discord.ApplicationCommandOptionSubCommand{Name: "joinmessage", Description: "Sets or enables join messages", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionBool{Name: "enabled", Description: "Whether join messages are enabled"},
-			discord.ApplicationCommandOptionString{Name: "message", Description: "The join message template"},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "leavemessage", Description: "Sets or enables leave messages", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionBool{Name: "enabled", Description: "Whether leave messages are enabled"},
-			discord.ApplicationCommandOptionString{Name: "message", Description: "The leave message template"},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "announcementchannel", Description: "Sets the announcement channel", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionChannel{Name: "channel", Description: "The announcement channel", Required: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "djrole", Description: "Sets the DJ role", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionRole{Name: "role", Description: "The DJ role. Omit to clear it"},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "nsfw", Description: "Enables or disables NSFW commands", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionBool{Name: "enabled", Description: "Whether NSFW commands are enabled", Required: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "rolesaver", Description: "Enables or disables restoring roles when a member rejoins", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionBool{Name: "enabled", Description: "Whether role saving is enabled", Required: true},
-		}},
-	},
+	Contexts:                 guildOnly,
 }
 
-func (c *commands) OnSettingsList(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	if err := c.Database.EnsureGuild(e.Ctx, int64(*e.GuildID())); err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
-	}
-	settings, err := c.Database.GetGuild(e.Ctx, int64(*e.GuildID()))
+// messagePreview is how much of a join or leave message the panel shows.
+const messagePreview = 300
+
+func (c *commands) OnSettings(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	settings, err := c.Database.GuildSettings(e.Ctx, int64(*e.GuildID()))
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
 	}
-	return e.CreateMessage(ui.Create(fmt.Sprintf("Join messages: `%t`\nJoin message: %s\nLeave messages: `%t`\nLeave message: %s\nAnnouncement channel: %s\nDJ role: %s\nNSFW: `%t`\nRole saver: `%t`",
-		settings.JoinMessagesEnabled, settings.JoinMessage, settings.LeaveMessagesEnabled, settings.LeaveMessage, mentionChannel(storedID(settings.AnnouncementChannelID)), mentionRole(storedID(settings.DjRoleID)), settings.NsfwEnabled, settings.RoleSaverEnabled)))
+	return e.CreateMessage(ui.CreateComponents(settingsPanel(settings, "")...))
 }
 
-func (c *commands) OnSettingsJoin(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return c.updateMessageSetting(e, data, "join_messages_enabled", "join_message", "Join")
-}
+// settingsPanel shows every setting with the control that changes it. Each control carries the column it changes in
+// its custom id, so the panel works without any state on the bot's side.
+func settingsPanel(settings dbsqlc.Guild, notice string) []discord.LayoutComponent {
+	heading := "## Settings"
+	if notice != "" {
+		heading += "\n-# " + notice
+	}
 
-func (c *commands) OnSettingsLeave(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return c.updateMessageSetting(e, data, "leave_messages_enabled", "leave_message", "Leave")
-}
-
-func (c *commands) updateMessageSetting(e *handler.CommandEvent, data discord.SlashCommandInteractionData, enabledColumn string, messageColumn string, label string) error {
-	var parts []string
-	if enabled, ok := data.OptBool("enabled"); ok {
-		if err := c.Database.SetGuildColumn(e.Ctx, int64(*e.GuildID()), enabledColumn, enabled); err != nil {
-			return e.CreateMessage(ui.CreateErr("Failed to update settings", err))
+	toggle := func(column string, enabled bool) discord.ButtonComponent {
+		if enabled {
+			return discord.NewSecondaryButton("Turn off", "/settings/toggle/"+column)
 		}
-		parts = append(parts, fmt.Sprintf("%s messages `%s`", label, enabledText(enabled)))
+		return discord.NewSuccessButton("Turn on", "/settings/toggle/"+column)
 	}
-	if message, ok := data.OptString("message"); ok {
-		if err := c.Database.SetGuildColumn(e.Ctx, int64(*e.GuildID()), messageColumn, message); err != nil {
-			return e.CreateMessage(ui.CreateErr("Failed to update settings", err))
-		}
-		parts = append(parts, fmt.Sprintf("%s message set to:\n%s", label, message))
+	message := func(title string, enabled bool, template string, enabledColumn string) discord.SectionComponent {
+		return discord.NewSection(discord.NewTextDisplay(fmt.Sprintf("**%s** · %s\n%s", title, onOff(enabled), quote(ui.Trim(template, messagePreview))))).
+			WithAccessory(toggle(enabledColumn, enabled))
 	}
-	if len(parts) == 0 {
-		return c.OnSettingsList(data, e)
+
+	announcement := discord.NewChannelSelectMenu("/settings/channel/announcement_channel_id", "No announcement channel").
+		WithChannelTypes(discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews).
+		WithMinValues(0)
+	if id := storedID(settings.AnnouncementChannelID); id != 0 {
+		announcement = announcement.SetDefaultValues(id)
 	}
-	return e.CreateMessage(ui.Create(strings.Join(parts, "\n")))
+	modLog := discord.NewChannelSelectMenu("/settings/channel/moderation_log_channel_id", "Reports are off").
+		WithChannelTypes(discord.ChannelTypeGuildText).
+		WithMinValues(0)
+	if id := storedID(settings.ModerationLogChannelID); id != 0 {
+		modLog = modLog.SetDefaultValues(id)
+	}
+	djRole := discord.NewRoleSelectMenu("/settings/role/dj_role_id", "No DJ role, everyone can control the music").
+		WithMinValues(0)
+	if id := storedID(settings.DjRoleID); id != 0 {
+		djRole = djRole.SetDefaultValues(id)
+	}
+
+	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,
+		discord.NewTextDisplay(heading),
+		discord.NewSmallSeparator(),
+		message("Join messages", settings.JoinMessagesEnabled, settings.JoinMessage, "join_messages_enabled"),
+		message("Leave messages", settings.LeaveMessagesEnabled, settings.LeaveMessage, "leave_messages_enabled"),
+		discord.NewActionRow(
+			discord.NewSecondaryButton("Edit join message", "/settings/edit/join_message"),
+			discord.NewSecondaryButton("Edit leave message", "/settings/edit/leave_message"),
+		),
+		discord.NewTextDisplay("**Announcement channel**\n-# Where join and leave messages are posted"),
+		discord.NewActionRow(announcement),
+		discord.NewSmallSeparator(),
+		discord.NewSection(discord.NewTextDisplay("**Role saver** · "+onOff(settings.RoleSaverEnabled)+"\n-# Gives members their roles back when they rejoin")).
+			WithAccessory(toggle("role_saver_enabled", settings.RoleSaverEnabled)),
+		discord.NewTextDisplay("**DJ role**\n-# Who approves what others do to the music while DJ mode is on"),
+		discord.NewActionRow(djRole),
+		discord.NewSection(discord.NewTextDisplay("**DJ mode** · "+onOff(settings.DjModeEnabled)+"\n-# While a DJ is in the voice channel, others propose what to do to the music and a DJ approves it")).
+			WithAccessory(toggle("dj_mode_enabled", settings.DjModeEnabled)),
+		discord.NewTextDisplay("**Moderation log**\n-# Where reports and AutoMod hits are posted. Without one, reports are off"),
+		discord.NewActionRow(modLog),
+	)}
 }
 
-func (c *commands) OnSettingsAnnouncement(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	channel := data.Channel("channel")
-	if err := c.Database.SetGuildColumn(e.Ctx, int64(*e.GuildID()), "announcement_channel_id", int64(channel.ID)); err != nil {
+// updateSettingsPanel stores one setting and redraws the panel with what changed.
+func (c *commands) updateSettingsPanel(e *handler.ComponentEvent, column string, value any, notice string) error {
+	if member := e.Member(); member == nil || !member.Permissions.Has(discord.PermissionManageGuild) {
+		return e.CreateMessage(ui.CreateError("You need the Manage Server permission to change settings"))
+	}
+	if err := c.Database.SetGuildColumn(e.Ctx, int64(*e.GuildID()), column, value); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to update settings", err))
 	}
-	return e.CreateMessage(ui.Createf("Announcement channel set to %s", discord.ChannelMention(channel.ID)))
+	settings, err := c.Database.GuildSettings(e.Ctx, int64(*e.GuildID()))
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
+	}
+	return e.UpdateMessage(ui.UpdateComponents(settingsPanel(settings, notice)...))
 }
 
-func (c *commands) OnSettingsDJRole(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+var settingLabels = map[string]string{
+	"join_messages_enabled":     "Join messages",
+	"leave_messages_enabled":    "Leave messages",
+	"role_saver_enabled":        "Role saver",
+	"announcement_channel_id":   "Announcement channel",
+	"moderation_log_channel_id": "Moderation log",
+	"dj_role_id":                "DJ role",
+	"dj_mode_enabled":           "DJ mode",
+	"join_message":              "Join",
+	"leave_message":             "Leave",
+}
+
+func (c *commands) OnSettingsToggle(e *handler.ComponentEvent) error {
+	column := e.Vars["column"]
+	if !strings.HasSuffix(column, "_enabled") || settingLabels[column] == "" {
+		return e.CreateMessage(ui.CreateError("Unknown setting"))
+	}
+	settings, err := c.Database.GuildSettings(e.Ctx, int64(*e.GuildID()))
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
+	}
+	enabled := !map[string]bool{
+		"join_messages_enabled":  settings.JoinMessagesEnabled,
+		"leave_messages_enabled": settings.LeaveMessagesEnabled,
+		"role_saver_enabled":     settings.RoleSaverEnabled,
+		"dj_mode_enabled":        settings.DjModeEnabled,
+	}[column]
+	label := settingLabels[column]
+	if column != "dj_mode_enabled" {
+		label = strings.ToLower(label)
+	}
+	if err = c.updateSettingsPanel(e, column, enabled, fmt.Sprintf("Turned %s %s", label, onOff(enabled))); err != nil {
+		return err
+	}
+	// The panel refuses members without Manage Server, so only their change counts.
+	if member := e.Member(); column == "dj_mode_enabled" && member != nil && member.Permissions.Has(discord.PermissionManageGuild) {
+		c.DJModeChanged(*e.GuildID(), enabled)
+	}
+	return nil
+}
+
+func (c *commands) OnSettingsChannel(e *handler.ComponentEvent) error {
+	column := e.Vars["column"]
+	if column != "announcement_channel_id" && column != "moderation_log_channel_id" {
+		return e.CreateMessage(ui.CreateError("Unknown setting"))
+	}
+	channelID := int64(-1)
+	notice := "Cleared the " + strings.ToLower(settingLabels[column])
+	if column == "moderation_log_channel_id" {
+		notice = "Turned reports off. Members can't report anything until a moderation log channel is set again"
+	}
+	if data, ok := e.Data.(discord.ChannelSelectMenuInteractionData); ok && len(data.Values) > 0 {
+		channelID = int64(data.Values[0])
+		notice = fmt.Sprintf("%s set to %s", settingLabels[column], discord.ChannelMention(data.Values[0]))
+	}
+	return c.updateSettingsPanel(e, column, channelID, notice)
+}
+
+func (c *commands) OnSettingsRole(e *handler.ComponentEvent) error {
 	roleID := int64(-1)
-	message := "Cleared the DJ role."
-	if role, ok := data.OptRole("role"); ok {
-		roleID = int64(role.ID)
-		message = fmt.Sprintf("DJ role set to %s", discord.RoleMention(role.ID))
+	notice := "Cleared the DJ role"
+	if data, ok := e.Data.(discord.RoleSelectMenuInteractionData); ok && len(data.Values) > 0 {
+		roleID = int64(data.Values[0])
+		notice = "DJ role set to " + discord.RoleMention(data.Values[0])
 	}
-	if err := c.Database.SetGuildColumn(e.Ctx, int64(*e.GuildID()), "dj_role_id", roleID); err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to update settings", err))
-	}
-	return e.CreateMessage(ui.Create(message))
+	return c.updateSettingsPanel(e, "dj_role_id", roleID, notice)
 }
 
-func (c *commands) OnSettingsNSFW(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	enabled := data.Bool("enabled")
-	if err := c.Database.SetGuildColumn(e.Ctx, int64(*e.GuildID()), "nsfw_enabled", enabled); err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to update settings", err))
+// OnSettingsEdit asks for the join or leave message in a modal, since a template can span lines.
+func (c *commands) OnSettingsEdit(e *handler.ComponentEvent) error {
+	column := e.Vars["column"]
+	if column != "join_message" && column != "leave_message" {
+		return e.CreateMessage(ui.CreateError("Unknown setting"))
 	}
-	return e.CreateMessage(ui.Createf("NSFW commands `%s`", enabledText(enabled)))
+	settings, err := c.Database.GuildSettings(e.Ctx, int64(*e.GuildID()))
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
+	}
+	current := settings.JoinMessage
+	if column == "leave_message" {
+		current = settings.LeaveMessage
+	}
+	return e.Modal(discord.NewModalCreate("/settings/message/"+column, settingLabels[column]+" message",
+		discord.NewLabel("Message", discord.NewParagraphTextInput("message").
+			WithMaxLength(2000).
+			WithValue(current)).
+			WithDescription("Placeholders: ${user}, ${user_tag}, ${user_name}, ${random_join_message}"),
+	))
 }
 
-func (c *commands) OnSettingsRoleSaver(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	enabled := data.Bool("enabled")
-	if err := c.Database.SetGuildColumn(e.Ctx, int64(*e.GuildID()), "role_saver_enabled", enabled); err != nil {
+func (c *commands) OnSettingsMessageModal(e *handler.ModalEvent) error {
+	if member := e.Member(); member == nil || !member.Permissions.Has(discord.PermissionManageGuild) {
+		return e.CreateMessage(ui.CreateError("You need the Manage Server permission to change settings"))
+	}
+	column := e.Vars["column"]
+	if column != "join_message" && column != "leave_message" {
+		return e.CreateMessage(ui.CreateError("Unknown setting"))
+	}
+	message := strings.TrimSpace(e.Data.Text("message"))
+	if err := c.Database.SetGuildColumn(e.Ctx, int64(*e.GuildID()), column, message); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to update settings", err))
 	}
-	return e.CreateMessage(ui.Createf("Role saver `%s`", enabledText(enabled)))
+	settings, err := c.Database.GuildSettings(e.Ctx, int64(*e.GuildID()))
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
+	}
+	// The modal comes from the panel, so it updates the panel in place.
+	return e.UpdateMessage(ui.UpdateComponents(settingsPanel(settings, settingLabels[column]+" message saved")...))
+}
+
+func onOff(enabled bool) string {
+	if enabled {
+		return "on"
+	}
+	return "off"
+}
+
+// quote formats text as a markdown block quote, or a placeholder when it's empty.
+func quote(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return "-# No message set"
+	}
+	return "> " + strings.ReplaceAll(text, "\n", "\n> ")
 }
 
 func enabledText(enabled bool) string {

@@ -20,17 +20,26 @@ func (b *Bot) OnDiscordEvent(event bot.Event) {
 		}
 		b.Lavalink.OnVoiceServerUpdate(context.Background(), e.GuildID, e.Token, *e.Endpoint)
 	case *events.GuildVoiceStateUpdate:
+		// Anyone joining or leaving can leave the bot alone, or keep it company again.
+		b.checkAlone(e.VoiceState.GuildID)
 		if e.VoiceState.UserID != b.Discord.ApplicationID {
+			// A DJ joining or leaving can turn DJ mode on or off, which the website's player shows.
+			if b.Lavalink.ExistingPlayer(e.VoiceState.GuildID) != nil {
+				b.PlayerChanged(e.VoiceState.GuildID)
+			}
 			return
 		}
 		slog.Debug("received voice state update")
 		b.Lavalink.OnVoiceStateUpdate(context.Background(), e.VoiceState.GuildID, e.VoiceState.ChannelID, e.VoiceState.SessionID)
+		b.PlayerChanged(e.VoiceState.GuildID)
 	case *events.GuildMemberJoin:
 		b.onMemberJoin(e)
 	case *events.GuildMemberLeave:
 		b.onMemberLeave(e)
 	case *events.GuildMemberUpdate:
 		b.onMemberUpdate(e)
+	case *events.AutoModerationActionExecution:
+		go b.onAutoModeration(e)
 	}
 }
 
@@ -43,10 +52,22 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 
 	case lavaqueue.QueueEndEvent:
 		slog.Info("queue end", slog.String("guild", e.GuildID().String()))
+		b.PlayerChanged(e.GuildID())
 
 	case *disgolink.PlayerTrackExceptionEvent:
 		slog.Error("track exception", tint.Err(e.Exception))
+		b.PlayerChanged(e.GuildID)
 
-	case *disgolink.PlayerTrackStartEvent, *disgolink.PlayerTrackStuckEvent:
+	case *disgolink.PlayerTrackStartEvent:
+		b.PlayerChanged(e.GuildID)
+
+	case *disgolink.PlayerTrackEndEvent:
+		b.PlayerChanged(e.GuildID)
+
+	case *disgolink.PlayerTrackStuckEvent:
+		b.PlayerChanged(e.GuildID)
+
+	case *disgolink.PlayerWebSocketClosedEvent:
+		b.PlayerChanged(e.GuildID)
 	}
 }

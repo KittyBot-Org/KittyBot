@@ -29,10 +29,10 @@ func (p Player) components() []discord.LayoutComponent {
 	}
 	// Secondary (grey) buttons, so the brand colored icons stand out.
 	buttons := []discord.InteractiveComponent{
-		discord.NewSecondaryButton("", "/music/previous").WithEmoji(Emoji(IconPrevious)),
-		discord.NewSecondaryButton("", "/music/pause_play").WithEmoji(Emoji(playPause)),
-		discord.NewSecondaryButton("", "/music/next").WithEmoji(Emoji(IconNext)),
-		discord.NewSecondaryButton("", "/music/stop").WithEmoji(Emoji(IconStop)),
+		discord.NewSecondaryButton("", "/player/previous").WithEmoji(Emoji(IconPrevious)),
+		discord.NewSecondaryButton("", "/player/pause_play").WithEmoji(Emoji(playPause)),
+		discord.NewSecondaryButton("", "/player/next").WithEmoji(Emoji(IconNext)),
+		discord.NewSecondaryButton("", "/player/stop").WithEmoji(Emoji(IconStop)),
 	}
 	if p.Like {
 		buttons = append(buttons, discord.NewSecondaryButton("", "/liked-songs/add").WithEmoji(Emoji(IconLike)))

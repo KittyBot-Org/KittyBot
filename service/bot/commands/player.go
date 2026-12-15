@@ -3,7 +3,6 @@ package commands
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -12,6 +11,7 @@ import (
 	"github.com/disgoorg/json"
 	"github.com/disgoorg/lavaqueue-plugin"
 
+	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -53,48 +53,50 @@ var bassBoostLevels = map[string]*lavalink.Equalizer{
 	},
 }
 
-var playerCommand = discord.SlashCommandCreate{
-	Name:        "music",
-	Description: "Music player commands",
+// playCommand is its own command, since playing a song is what members do most.
+var playCommand = discord.SlashCommandCreate{
+	Name:        "play",
+	Description: "Plays a song",
 	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionSubCommand{
-			Name:        "play",
-			Description: "Play a song",
-			Options: []discord.ApplicationCommandOption{
-				discord.ApplicationCommandOptionString{
-					Name:         "query",
-					Description:  "The song or search to play",
-					Required:     true,
-					Autocomplete: true,
+		discord.ApplicationCommandOptionString{
+			Name:         "query",
+			Description:  "The song or search to play",
+			Required:     true,
+			Autocomplete: true,
+		},
+		discord.ApplicationCommandOptionString{
+			Name:        "source",
+			Description: "The source to search on",
+			Choices: []discord.ApplicationCommandOptionChoiceString{
+				{
+					Name:  "YouTube",
+					Value: string(lavalink.SearchTypeYouTube),
 				},
-				discord.ApplicationCommandOptionString{
-					Name:        "source",
-					Description: "The source to search on",
-					Choices: []discord.ApplicationCommandOptionChoiceString{
-						{
-							Name:  "YouTube",
-							Value: string(lavalink.SearchTypeYouTube),
-						},
-						{
-							Name:  "YouTube Music",
-							Value: string(lavalink.SearchTypeYouTubeMusic),
-						},
-						{
-							Name:  "SoundCloud",
-							Value: string(lavalink.SearchTypeSoundCloud),
-						},
-						{
-							Name:  "Deezer",
-							Value: "dzsearch",
-						},
-						{
-							Name:  "Deezer ISRC",
-							Value: "dzisrc",
-						},
-					},
+				{
+					Name:  "YouTube Music",
+					Value: string(lavalink.SearchTypeYouTubeMusic),
+				},
+				{
+					Name:  "SoundCloud",
+					Value: string(lavalink.SearchTypeSoundCloud),
+				},
+				{
+					Name:  "Deezer",
+					Value: "dzsearch",
+				},
+				{
+					Name:  "Deezer ISRC",
+					Value: "dzisrc",
 				},
 			},
 		},
+	},
+}
+
+var playerCommand = discord.SlashCommandCreate{
+	Name:        "player",
+	Description: "Controls the music player",
+	Options: []discord.ApplicationCommandOption{
 		discord.ApplicationCommandOptionSubCommand{
 			Name:        "status",
 			Description: "Shows the player status.",
@@ -108,7 +110,7 @@ var playerCommand = discord.SlashCommandCreate{
 			Description: "Resumes the player.",
 		},
 		discord.ApplicationCommandOptionSubCommand{
-			Name:        "next",
+			Name:        "skip",
 			Description: "Skips to the next song in the queue",
 		},
 		discord.ApplicationCommandOptionSubCommand{
@@ -124,36 +126,12 @@ var playerCommand = discord.SlashCommandCreate{
 			Description: "Sets the player volume.",
 			Options: []discord.ApplicationCommandOption{
 				discord.ApplicationCommandOptionInt{
-					Name:        "volume",
-					Description: "The volume to set.",
-					Required:    true,
-					MinValue:    json.Ptr(0),
-					MaxValue:    json.Ptr(200),
-				},
-			},
-		},
-		discord.ApplicationCommandOptionSubCommand{
-			Name:        "bass-boost",
-			Description: "Enables or disables bass boost of the music player.",
-			Options: []discord.ApplicationCommandOption{
-				discord.ApplicationCommandOptionString{
-					Name:        "level",
-					Description: "The bass boost level to use.",
-					Required:    true,
-					Choices: []discord.ApplicationCommandOptionChoiceString{
-						{
-							Name:  "Off",
-							Value: "Off",
-						},
-						{
-							Name:  "Low",
-							Value: "Low",
-						},
-						{
-							Name:  "High",
-							Value: "High",
-						},
-					},
+					Name:         "volume",
+					Description:  "The volume to set.",
+					Required:     true,
+					Autocomplete: true,
+					MinValue:     json.Ptr(0),
+					MaxValue:     json.Ptr(200),
 				},
 			},
 		},
@@ -162,8 +140,9 @@ var playerCommand = discord.SlashCommandCreate{
 			Description: "Seeks to a position in the current song.",
 			Options: []discord.ApplicationCommandOption{
 				discord.ApplicationCommandOptionInt{
-					Name:        "position",
-					Description: "The position to seek to.",
+					Name:         "position",
+					Description:  "The position to seek to, like 90 or 1:30",
+					Autocomplete: true,
 				},
 				discord.ApplicationCommandOptionInt{
 					Name:        "time-unit",
@@ -190,14 +169,26 @@ var playerCommand = discord.SlashCommandCreate{
 			},
 		},
 		discord.ApplicationCommandOptionSubCommand{
+			Name:        "dj-mode",
+			Description: "Turns DJ mode on or off. While it's on and a DJ listens, others propose what to do",
+			Options: []discord.ApplicationCommandOption{
+				discord.ApplicationCommandOptionBool{
+					Name:        "enabled",
+					Description: "Whether DJ mode is on",
+					Required:    true,
+				},
+			},
+		},
+		discord.ApplicationCommandOptionSubCommand{
 			Name:        "forward",
 			Description: "Forwards the current song by the given number of seconds",
 			Options: []discord.ApplicationCommandOption{
 				discord.ApplicationCommandOptionInt{
-					Name:        "seconds",
-					Description: "Seconds to forward",
-					Required:    true,
-					MinValue:    json.Ptr(1),
+					Name:         "seconds",
+					Description:  "Seconds to forward",
+					Required:     true,
+					Autocomplete: true,
+					MinValue:     json.Ptr(1),
 				},
 			},
 		},
@@ -206,65 +197,93 @@ var playerCommand = discord.SlashCommandCreate{
 			Description: "Rewinds the current song by the given number of seconds",
 			Options: []discord.ApplicationCommandOption{
 				discord.ApplicationCommandOptionInt{
-					Name:        "seconds",
-					Description: "Seconds to rewind",
-					Required:    true,
-					MinValue:    json.Ptr(1),
+					Name:         "seconds",
+					Description:  "Seconds to rewind",
+					Required:     true,
+					Autocomplete: true,
+					MinValue:     json.Ptr(1),
 				},
 			},
 		},
-		discord.ApplicationCommandOptionSubCommandGroup{
-			Name:        "filter",
-			Description: "Applies a filter to music",
-			Options: []discord.ApplicationCommandOptionSubCommand{
-				{Name: "equalizer", Description: "Sets one equalizer band from -0.25 to 1.0", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionInt{Name: "band", Description: "Band from 0 to 14", Required: true, MinValue: json.Ptr(0), MaxValue: json.Ptr(14)},
-					discord.ApplicationCommandOptionFloat{Name: "multiplier", Description: "Gain from -0.25 to 1.0", Required: true},
-				}},
-				{Name: "karaoke", Description: "Karaoke filter", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionFloat{Name: "level", Description: "Level", Required: true},
-					discord.ApplicationCommandOptionFloat{Name: "mono-level", Description: "Mono level", Required: true},
-					discord.ApplicationCommandOptionFloat{Name: "filter-band", Description: "Filter band", Required: true},
-					discord.ApplicationCommandOptionFloat{Name: "filter-width", Description: "Filter width", Required: true},
-				}},
-				{Name: "timescale", Description: "Changes speed, pitch, and rate", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionFloat{Name: "speed", Description: "Speed, defaults to 1"},
-					discord.ApplicationCommandOptionFloat{Name: "pitch", Description: "Pitch, defaults to 1"},
-					discord.ApplicationCommandOptionFloat{Name: "rate", Description: "Rate, defaults to 1"},
-				}},
-				{Name: "tremolo", Description: "Oscillates the volume", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionFloat{Name: "frequency", Description: "Frequency", Required: true},
-					discord.ApplicationCommandOptionFloat{Name: "depth", Description: "Depth", Required: true},
-				}},
-				{Name: "vibrato", Description: "Oscillates the pitch", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionFloat{Name: "frequency", Description: "Frequency", Required: true},
-					discord.ApplicationCommandOptionFloat{Name: "depth", Description: "Depth", Required: true},
-				}},
-				{Name: "rotation", Description: "Rotates sound between stereo channels", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionInt{Name: "hertz", Description: "Rotation speed in hertz", Required: true},
-				}},
-				{Name: "distortion", Description: "Distortion effect", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionFloat{Name: "sin-offset", Description: "Sin offset"},
-					discord.ApplicationCommandOptionFloat{Name: "sin-scale", Description: "Sin scale"},
-					discord.ApplicationCommandOptionFloat{Name: "cos-offset", Description: "Cos offset"},
-					discord.ApplicationCommandOptionFloat{Name: "cos-scale", Description: "Cos scale"},
-					discord.ApplicationCommandOptionFloat{Name: "tan-offset", Description: "Tan offset"},
-					discord.ApplicationCommandOptionFloat{Name: "tan-scale", Description: "Tan scale"},
-					discord.ApplicationCommandOptionFloat{Name: "offset", Description: "Offset"},
-					discord.ApplicationCommandOptionFloat{Name: "scale", Description: "Scale"},
-				}},
-				{Name: "channel-mix", Description: "Mixes the stereo channels", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionFloat{Name: "left-to-left", Description: "Left to left", Required: true},
-					discord.ApplicationCommandOptionFloat{Name: "left-to-right", Description: "Left to right", Required: true},
-					discord.ApplicationCommandOptionFloat{Name: "right-to-left", Description: "Right to left", Required: true},
-					discord.ApplicationCommandOptionFloat{Name: "right-to-right", Description: "Right to right", Required: true},
-				}},
-				{Name: "low-pass", Description: "Suppresses higher frequencies", Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionFloat{Name: "smoothing", Description: "Smoothing", Required: true},
-				}},
-				{Name: "clear", Description: "Clears all filters"},
+	},
+}
+
+// filterCommand changes how the music sounds.
+var filterCommand = discord.SlashCommandCreate{
+	Name:        "filter",
+	Description: "Changes how the music sounds",
+	Options: []discord.ApplicationCommandOption{
+		discord.ApplicationCommandOptionSubCommand{
+			Name:        "bass-boost",
+			Description: "Enables or disables bass boost of the music player.",
+			Options: []discord.ApplicationCommandOption{
+				discord.ApplicationCommandOptionString{
+					Name:        "level",
+					Description: "The bass boost level to use.",
+					Required:    true,
+					Choices: []discord.ApplicationCommandOptionChoiceString{
+						{
+							Name:  "Off",
+							Value: "Off",
+						},
+						{
+							Name:  "Low",
+							Value: "Low",
+						},
+						{
+							Name:  "High",
+							Value: "High",
+						},
+					},
+				},
 			},
 		},
+		discord.ApplicationCommandOptionSubCommand{Name: "equalizer", Description: "Sets one equalizer band from -0.25 to 1.0", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionInt{Name: "band", Description: "Band from 0 to 14", Required: true, MinValue: json.Ptr(0), MaxValue: json.Ptr(14), Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "multiplier", Description: "Gain from -0.25 to 1.0", Required: true, Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "karaoke", Description: "Karaoke filter", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionFloat{Name: "level", Description: "Level", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "mono-level", Description: "Mono level", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "filter-band", Description: "Filter band", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "filter-width", Description: "Filter width", Required: true, Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "timescale", Description: "Changes speed, pitch, and rate", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionFloat{Name: "speed", Description: "Speed, defaults to 1", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "pitch", Description: "Pitch, defaults to 1", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "rate", Description: "Rate, defaults to 1", Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "tremolo", Description: "Oscillates the volume", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionFloat{Name: "frequency", Description: "Frequency", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "depth", Description: "Depth", Required: true, Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "vibrato", Description: "Oscillates the pitch", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionFloat{Name: "frequency", Description: "Frequency", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "depth", Description: "Depth", Required: true, Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "rotation", Description: "Rotates sound between stereo channels", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionInt{Name: "hertz", Description: "Rotation speed in hertz", Required: true, Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "distortion", Description: "Distortion effect", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionFloat{Name: "sin-offset", Description: "Sin offset", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "sin-scale", Description: "Sin scale", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "cos-offset", Description: "Cos offset", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "cos-scale", Description: "Cos scale", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "tan-offset", Description: "Tan offset", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "tan-scale", Description: "Tan scale", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "offset", Description: "Offset", Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "scale", Description: "Scale", Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "channel-mix", Description: "Mixes the stereo channels", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionFloat{Name: "left-to-left", Description: "Left to left", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "left-to-right", Description: "Left to right", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "right-to-left", Description: "Right to left", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "right-to-right", Description: "Right to right", Required: true, Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "low-pass", Description: "Suppresses higher frequencies", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionFloat{Name: "smoothing", Description: "Smoothing", Required: true, Autocomplete: true},
+		}},
+		discord.ApplicationCommandOptionSubCommand{Name: "clear", Description: "Clears all filters"},
 	},
 }
 
@@ -327,6 +346,7 @@ func (c *commands) OnPlayerStop(_ discord.SlashCommandInteractionData, e *handle
 		return e.CreateMessage(ui.CreateErr("Failed to stop the player", err))
 	}
 
+	c.PlayerStopped(*e.GuildID())
 	if err := c.Discord.UpdateVoiceState(e.Ctx, *e.GuildID(), nil, false, false); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to disconnect from the voice channel", err))
 	}
@@ -338,7 +358,7 @@ func (c *commands) OnPlayerNext(_ discord.SlashCommandInteractionData, e *handle
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.QueueNextTrack(e.Ctx, player.Node, *e.GuildID(), 1)
 	if err != nil {
-		if isNotFound(err) {
+		if bot.IsNotFound(err) {
 			return e.CreateMessage(ui.CreateError("No more songs in queue"))
 		}
 		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
@@ -351,7 +371,7 @@ func (c *commands) OnPlayerPrevious(_ discord.SlashCommandInteractionData, e *ha
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.QueuePreviousTrack(e.Ctx, player.Node, *e.GuildID(), 1)
 	if err != nil {
-		if isNotFound(err) {
+		if bot.IsNotFound(err) {
 			return e.CreateMessage(ui.CreateError("No songs in history"))
 		}
 		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
@@ -383,15 +403,19 @@ func (c *commands) OnPlayerBassBoost(data discord.SlashCommandInteractionData, e
 	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconVolume)+" Set bass boost to %s.", level), Paused: player.Paused}))
 }
 
-func (c *commands) OnPlayerSeek(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	player := c.Lavalink.Player(*e.GuildID())
+// seekPosition is where /player seek seeks to. The time unit defaults to seconds.
+func seekPosition(data discord.SlashCommandInteractionData) lavalink.Duration {
 	position := data.Int("position")
 	duration, ok := data.OptInt("time-unit")
 	if !ok {
-		duration = int(time.Second)
+		duration = int(lavalink.Second)
 	}
+	return lavalink.Duration(position * duration)
+}
 
-	newPos := lavalink.Duration(position * duration)
+func (c *commands) OnPlayerSeek(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	player := c.Lavalink.Player(*e.GuildID())
+	newPos := seekPosition(data)
 	if err := player.Update(e.Ctx, disgolink.WithPosition(newPos)); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to seek", err))
 	}
@@ -402,7 +426,7 @@ func (c *commands) OnPlayerNextButton(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.QueueNextTrack(e.Ctx, player.Node, *e.GuildID(), 1)
 	if err != nil {
-		if isNotFound(err) {
+		if bot.IsNotFound(err) {
 			return e.CreateMessage(ui.CreateError("No more songs in queue"))
 		}
 		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
@@ -415,7 +439,7 @@ func (c *commands) OnPlayerPreviousButton(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.QueuePreviousTrack(e.Ctx, player.Node, *e.GuildID(), 1)
 	if err != nil {
-		if isNotFound(err) {
+		if bot.IsNotFound(err) {
 			return e.CreateMessage(ui.CreateError("No songs in history"))
 		}
 		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
@@ -446,6 +470,7 @@ func (c *commands) OnPlayerStopButton(e *handler.ComponentEvent) error {
 		return e.CreateMessage(ui.CreateErr("Failed to stop the player", err))
 	}
 
+	c.PlayerStopped(*e.GuildID())
 	if err := c.Discord.UpdateVoiceState(e.Ctx, *e.GuildID(), nil, false, false); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to disconnect from the voice channel", err))
 	}

@@ -7,27 +7,27 @@ import (
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/kittybot-org/kittybot/internal/db"
 	"github.com/kittybot-org/kittybot/internal/log"
 	"github.com/kittybot-org/kittybot/internal/otel"
-	"github.com/kittybot-org/kittybot/service/bot/db"
 )
 
 type Config struct {
-	Log       log.Config      `toml:"log"`
-	Otel      otel.Config     `toml:"otel"`
-	Bot       BotConfig       `toml:"bot"`
-	Database  db.Config       `toml:"database"`
-	Dashboard DashboardConfig `toml:"dashboard"`
-	Nodes     Nodes           `toml:"nodes"`
+	Log      log.Config  `toml:"log"`
+	Otel     otel.Config `toml:"otel"`
+	Bot      BotConfig   `toml:"bot"`
+	Database db.Config   `toml:"database"`
+	Links    LinksConfig `toml:"links"`
+	Nodes    Nodes       `toml:"nodes"`
 }
 
 func (c Config) String() string {
-	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Bot: %s\n Database: %s\n Dashboard: %s\n Nodes: %s\n",
+	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Bot: %s\n Database: %s\n Links: %s\n Nodes: %s\n",
 		c.Log,
 		c.Otel,
 		c.Bot,
 		c.Database,
-		c.Dashboard,
+		c.Links,
 		c.Nodes,
 	)
 }
@@ -37,47 +37,38 @@ type BotConfig struct {
 	GuildIDs     []snowflake.ID `toml:"guild_ids"`
 	RestURL      string         `toml:"rest_url"`
 	Token        string         `toml:"token"`
-	Secret       string         `toml:"secret"`
-	DevIDs       []snowflake.ID `toml:"dev_ids"`
 	NATSURL      string         `toml:"nats_url"`
 	CacheURL     string         `toml:"cache_url"`
 }
 
 func (c BotConfig) String() string {
-	return fmt.Sprintf("\n  SyncCommands: %t\n  GuildIDs: %v\n  RestURL: %s\n  Token: %s\n  Secret: %s\n  DevIDs: %v\n  NATSURL: %s\n  CacheURL: %s\n",
+	return fmt.Sprintf("\n  SyncCommands: %t\n  GuildIDs: %v\n  RestURL: %s\n  Token: %s\n  NATSURL: %s\n  CacheURL: %s\n",
 		c.SyncCommands,
 		c.GuildIDs,
 		c.RestURL,
 		strings.Repeat("*", len(c.Token)),
-		strings.Repeat("*", len(c.Secret)),
-		c.DevIDs,
 		c.NATSURL,
 		c.CacheURL,
 	)
 }
 
-type DashboardConfig struct {
-	Host          string `toml:"host"`
-	Port          int    `toml:"port"`
-	OriginURL     string `toml:"origin_url"`
-	RedirectURL   string `toml:"redirect_url"`
-	SigningKey    string `toml:"signing_key"`
-	HastebinURL   string `toml:"hastebin_url"`
+// LinksConfig holds the links the commands send.
+type LinksConfig struct {
+	// WebsiteURL is where the website runs, which /bot dashboard links to.
+	WebsiteURL    string `toml:"website_url"`
 	SupportInvite string `toml:"support_invite"`
-	BotInviteURL  string `toml:"bot_invite_url"`
 	PrivacyURL    string `toml:"privacy_url"`
 	VoteURL       string `toml:"vote_url"`
-	// VoteTokens holds the Authorization header each bot list sends with its vote webhooks, by bot list name like top_gg.
-	VoteTokens map[string]string `toml:"vote_tokens"`
+	HastebinURL   string `toml:"hastebin_url"`
 }
 
-func (c DashboardConfig) String() string {
-	return fmt.Sprintf("\n  Host: %s\n  Port: %d\n  OriginURL: %s\n  RedirectURL: %s\n  SigningKey: %s\n",
-		c.Host,
-		c.Port,
-		c.OriginURL,
-		c.RedirectURL,
-		strings.Repeat("*", len(c.SigningKey)),
+func (c LinksConfig) String() string {
+	return fmt.Sprintf("\n  WebsiteURL: %s\n  SupportInvite: %s\n  PrivacyURL: %s\n  VoteURL: %s\n  HastebinURL: %s\n",
+		c.WebsiteURL,
+		c.SupportInvite,
+		c.PrivacyURL,
+		c.VoteURL,
+		c.HastebinURL,
 	)
 }
 

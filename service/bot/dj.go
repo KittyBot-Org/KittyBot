@@ -1,0 +1,610 @@
+package bot
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/disgolink/v4/disgolink"
+	"github.com/disgoorg/disgolink/v4/lavalink"
+	"github.com/disgoorg/lavaqueue-plugin"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/topi314/tint"
+
+	"github.com/kittybot-org/kittybot/internal/botwire"
+	"github.com/kittybot-org/kittybot/internal/cacheclient"
+	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
+)
+
+// DJ mode: when a guild has a DJ role, DJ mode is on, and a DJ is in the bot's voice channel, what non-DJs do to the
+// music becomes a proposal that a DJ approves or denies, on Discord or on the website. Without a DJ listening,
+// everyone controls the music as usual. DJ mode is on by default, and DJs can turn it off and on again.
+
+const (
+	// proposalTTL is how long a proposal waits for a DJ.
+	proposalTTL = 5 * time.Minute
+	// maxProposals caps the proposals waiting in a guild, so nobody can flood the DJs.
+	maxProposals = 10
+	// proposalSweepInterval is how often expired proposals, and the ones of players that are gone, are dropped.
+	proposalSweepInterval = 15 * time.Second
+)
+
+// IsDJMember reports whether a member is a DJ: administrators and members with the DJ role are.
+// Without a DJ role nobody is.
+func IsDJMember(djRoleID int64, roleIDs []snowflake.ID, permissions discord.Permissions) bool {
+	if djRoleID <= 0 {
+		return false
+	}
+	return permissions.Has(discord.PermissionAdministrator) || slices.Contains(roleIDs, snowflake.ID(djRoleID))
+}
+
+// djModeApplies reports whether DJ mode applies in the guild: it has a DJ role, DJ mode is on, and one of the
+// listeners, the members in the bot's voice channel, is a DJ.
+func djModeApplies(settings dbsqlc.Guild, listeners []cacheclient.VoiceMember) bool {
+	if settings.DjRoleID <= 0 || !settings.DjModeEnabled {
+		return false
+	}
+	return slices.ContainsFunc(listeners, func(listener cacheclient.VoiceMember) bool {
+		return !listener.Member.User.Bot && IsDJMember(settings.DjRoleID, listener.Member.RoleIDs, listener.Permissions)
+	})
+}
+
+// voiceMemberCache is the part of the gateway cache that lists who is in a voice channel.
+type voiceMemberCache interface {
+	VoiceMembers(guildID snowflake.ID, channelID snowflake.ID) ([]cacheclient.VoiceMember, bool)
+}
+
+// listeners returns the members in the bot's voice channel in the guild, none when the bot isn't in one.
+func (b *Bot) listeners(guildID snowflake.ID) []cacheclient.VoiceMember {
+	voiceState, ok := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID)
+	if !ok || voiceState.ChannelID == nil {
+		return nil
+	}
+	members, ok := b.Discord.Caches.(voiceMemberCache)
+	if !ok {
+		return nil
+	}
+	listeners, _ := members.VoiceMembers(guildID, *voiceState.ChannelID)
+	return listeners
+}
+
+// MayControl reports whether the member may change the guild's player right away. DJs always may, and so does
+// everyone while DJ mode doesn't apply. Otherwise what they want to do becomes a proposal, see Propose.
+func (b *Bot) MayControl(ctx context.Context, guildID snowflake.ID, roleIDs []snowflake.ID, permissions discord.Permissions) bool {
+	settings, err := b.Database.GuildSettings(ctx, int64(guildID))
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load guild settings", slog.String("guild_id", guildID.String()), tint.Err(err))
+		return true
+	}
+	if settings.DjRoleID <= 0 || !settings.DjModeEnabled || IsDJMember(settings.DjRoleID, roleIDs, permissions) {
+		return true
+	}
+	return !djModeApplies(settings, b.listeners(guildID))
+}
+
+// MemberIsDJ reports whether the member is a DJ in the guild, which they need to decide on proposals and to turn
+// DJ mode off and on.
+func (b *Bot) MemberIsDJ(ctx context.Context, guildID snowflake.ID, roleIDs []snowflake.ID, permissions discord.Permissions) (bool, error) {
+	settings, err := b.Database.GuildSettings(ctx, int64(guildID))
+	if err != nil {
+		return false, err
+	}
+	return IsDJMember(settings.DjRoleID, roleIDs, permissions), nil
+}
+
+// djSnapshot is the guild's DJ mode for the website, nil when the guild has no DJ role.
+func (b *Bot) djSnapshot(ctx context.Context, guildID snowflake.ID, hasPlayer bool) *botwire.DJMode {
+	settings, err := b.Database.GuildSettings(ctx, int64(guildID))
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load guild settings", slog.String("guild_id", guildID.String()), tint.Err(err))
+		return nil
+	}
+	if settings.DjRoleID <= 0 {
+		return nil
+	}
+	mode := &botwire.DJMode{
+		Enabled:   settings.DjModeEnabled,
+		Proposals: b.proposals.list(guildID, time.Now()),
+	}
+	if hasPlayer {
+		mode.Active = djModeApplies(settings, b.listeners(guildID))
+	}
+	return mode
+}
+
+// SetDJMode turns the guild's DJ mode on or off and remembers it.
+func (b *Bot) SetDJMode(ctx context.Context, guildID snowflake.ID, enabled bool) error {
+	if err := b.Database.SetGuildColumn(ctx, int64(guildID), "dj_mode_enabled", enabled); err != nil {
+		return err
+	}
+	b.DJModeChanged(guildID, enabled)
+	return nil
+}
+
+// DJModeChanged drops the waiting proposals once DJ mode is off, since everyone may do what they proposed now.
+func (b *Bot) DJModeChanged(guildID snowflake.ID, enabled bool) {
+	if !enabled {
+		for _, p := range b.proposals.drop(guildID) {
+			b.closeProposal(p, "DJ mode was turned off, so everyone can control the music again")
+		}
+	}
+	b.PlayerChanged(guildID)
+}
+
+// proposal is a botwire.Proposal with what the bot needs to run it later.
+type proposal struct {
+	botwire.Proposal
+	GuildID snowflake.ID
+	Command botwire.PlayerCommand
+	// Track is the encoded track that played when it was proposed, for proposals about the playing song,
+	// so approving a skip doesn't skip the song after it.
+	Track string
+	// Targets are the encoded queue tracks the proposal is about, so it finds them after the queue changed.
+	Targets []string
+	// ChannelID and MessageID are the Discord message asking the DJs, 0 when there is none.
+	ChannelID snowflake.ID
+	MessageID snowflake.ID
+
+	// key is the same for proposals that would do the same, so the DJs get asked once.
+	key string
+}
+
+var errTooManyProposals = errors.New("too many proposals")
+
+// proposalStore keeps the proposals waiting for a DJ, by guild. It is only in memory: a restart forgets them,
+// which is fine for something that expires after minutes anyway.
+type proposalStore struct {
+	mu     sync.Mutex
+	guilds map[snowflake.ID][]*proposal
+}
+
+// add stores a proposal. If an identical one is waiting already, it returns that one and false instead.
+func (s *proposalStore) add(p proposal, now time.Time) (proposal, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.guilds == nil {
+		s.guilds = map[snowflake.ID][]*proposal{}
+	}
+	waiting := 0
+	for _, existing := range s.guilds[p.GuildID] {
+		if !now.Before(existing.ExpiresAt) {
+			// Expired, the sweep drops it soon.
+			continue
+		}
+		if existing.key == p.key {
+			return *existing, false, nil
+		}
+		waiting++
+	}
+	if waiting >= maxProposals {
+		return proposal{}, false, errTooManyProposals
+	}
+	p.ID = newProposalID()
+	p.CreatedAt = now
+	p.ExpiresAt = now.Add(proposalTTL)
+	s.guilds[p.GuildID] = append(s.guilds[p.GuildID], &p)
+	return p, true, nil
+}
+
+// setMessage remembers the Discord message that asks the DJs about a proposal.
+func (s *proposalStore) setMessage(guildID snowflake.ID, id string, channelID snowflake.ID, messageID snowflake.ID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.guilds[guildID] {
+		if p.ID == id {
+			p.ChannelID = channelID
+			p.MessageID = messageID
+		}
+	}
+}
+
+// take removes a waiting proposal to decide on it. Expired ones are left to the sweep.
+func (s *proposalStore) take(guildID snowflake.ID, id string, now time.Time) (proposal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	proposals := s.guilds[guildID]
+	for i, p := range proposals {
+		if p.ID != id {
+			continue
+		}
+		if !now.Before(p.ExpiresAt) {
+			return proposal{}, false
+		}
+		s.setGuild(guildID, slices.Delete(proposals, i, i+1))
+		return *p, true
+	}
+	return proposal{}, false
+}
+
+// list returns the guild's waiting proposals, oldest first.
+func (s *proposalStore) list(guildID snowflake.ID, now time.Time) []botwire.Proposal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := []botwire.Proposal{}
+	for _, p := range s.guilds[guildID] {
+		if now.Before(p.ExpiresAt) {
+			list = append(list, p.Proposal)
+		}
+	}
+	return list
+}
+
+// drop removes all of the guild's proposals and returns them.
+func (s *proposalStore) drop(guildID snowflake.ID) []proposal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var dropped []proposal
+	for _, p := range s.guilds[guildID] {
+		dropped = append(dropped, *p)
+	}
+	delete(s.guilds, guildID)
+	return dropped
+}
+
+// sweep removes the proposals that expired, and those of guilds without a player, which alive tells.
+func (s *proposalStore) sweep(now time.Time, alive func(guildID snowflake.ID) bool) (expired []proposal, orphaned []proposal) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for guildID, proposals := range s.guilds {
+		if !alive(guildID) {
+			for _, p := range proposals {
+				orphaned = append(orphaned, *p)
+			}
+			delete(s.guilds, guildID)
+			continue
+		}
+		kept := proposals[:0]
+		for _, p := range proposals {
+			if now.Before(p.ExpiresAt) {
+				kept = append(kept, p)
+			} else {
+				expired = append(expired, *p)
+			}
+		}
+		s.setGuild(guildID, kept)
+	}
+	return expired, orphaned
+}
+
+// setGuild stores the guild's proposals, forgetting the guild when it has none left. Callers hold mu.
+func (s *proposalStore) setGuild(guildID snowflake.ID, proposals []*proposal) {
+	if len(proposals) == 0 {
+		delete(s.guilds, guildID)
+		return
+	}
+	s.guilds[guildID] = proposals
+}
+
+func newProposalID() string {
+	id := make([]byte, 8)
+	_, _ = rand.Read(id)
+	return hex.EncodeToString(id)
+}
+
+// Propose asks the DJs to approve what a non-DJ wants to do to the music. The question is posted in channelID with
+// buttons for the DJs, if it is set, and shows on the website's player either way. It returns the proposal, and
+// false when the same one was waiting already.
+func (b *Bot) Propose(ctx context.Context, command botwire.PlayerCommand, channelID snowflake.ID) (botwire.Proposal, bool, error) {
+	player := b.Lavalink.ExistingPlayer(command.GuildID)
+	if player == nil || player.Node == nil {
+		return botwire.Proposal{}, false, playerError(botwire.ErrorNoPlayer, "No player found")
+	}
+	p, err := b.newProposal(ctx, player, command)
+	if err != nil {
+		return botwire.Proposal{}, false, err
+	}
+	p, created, err := b.proposals.add(p, time.Now())
+	if errors.Is(err, errTooManyProposals) {
+		return botwire.Proposal{}, false, playerError(botwire.ErrorForbidden, "Too many proposals are waiting for a DJ already, try again later")
+	}
+	if err != nil || !created {
+		return p.Proposal, false, err
+	}
+	b.proposalSweep.Do(func() { go b.sweepProposals() })
+
+	if channelID != 0 {
+		message := ui.CreateComponents(proposalComponents(p)...)
+		message.AllowedMentions = &discord.AllowedMentions{}
+		if posted, err := b.Discord.Rest.CreateMessage(channelID, message, rest.WithCtx(ctx)); err != nil {
+			// The DJs can still decide on the website.
+			slog.ErrorContext(ctx, "failed to post proposal", slog.String("guild_id", command.GuildID.String()), tint.Err(err))
+		} else {
+			b.proposals.setMessage(p.GuildID, p.ID, channelID, posted.ID)
+		}
+	}
+	b.PlayerChanged(command.GuildID)
+	return p.Proposal, true, nil
+}
+
+// newProposal describes what the command would do, and remembers the songs it is about.
+func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command botwire.PlayerCommand) (proposal, error) {
+	p := proposal{
+		Proposal: botwire.Proposal{UserID: command.UserID, Action: command.Action},
+		GuildID:  command.GuildID,
+		Command:  command,
+	}
+	playing := "the song"
+	if player.Track != nil {
+		playing = player.Track.Info.Title
+	}
+	// queueTrack returns the queue track at index, remembering it as a target. The queue is loaded once.
+	var queue *lavaqueue.Queue
+	queueTrack := func(index int) (lavalink.Track, error) {
+		if queue == nil {
+			loaded, err := lavaqueue.GetQueue(ctx, player.Node, command.GuildID)
+			if err != nil {
+				return lavalink.Track{}, err
+			}
+			queue = loaded
+		}
+		if index < 0 || index >= len(queue.Tracks) {
+			return lavalink.Track{}, playerError(botwire.ErrorNotFound, "That song isn't in the queue anymore")
+		}
+		p.Targets = append(p.Targets, queue.Tracks[index].Encoded)
+		return queue.Tracks[index], nil
+	}
+
+	switch command.Action {
+	case botwire.ActionPause:
+		p.Description = "pause the music"
+	case botwire.ActionResume:
+		p.Description = "resume the music"
+	case botwire.ActionStop:
+		p.Description = "stop the music"
+	case botwire.ActionNext:
+		p.Description = "skip " + playing
+		if player.Track != nil {
+			p.Track = player.Track.Encoded
+		}
+	case botwire.ActionPrevious:
+		p.Description = "go back to the previous song"
+	case botwire.ActionSeek:
+		if player.Track == nil {
+			return proposal{}, playerError(botwire.ErrorNoPlayer, "Nothing is playing right now")
+		}
+		p.Description = fmt.Sprintf("seek to %s in %s", ui.FormatDuration(lavalink.Duration(max(command.Position, 0))), playing)
+		p.Track = player.Track.Encoded
+	case botwire.ActionVolume:
+		p.Description = fmt.Sprintf("set the volume to %d%%", min(max(command.Volume, 0), 200))
+	case botwire.ActionQueueRemove:
+		if len(command.Indices) == 0 {
+			track, err := queueTrack(command.Index)
+			if err != nil {
+				return proposal{}, err
+			}
+			p.Description = "remove " + track.Info.Title + " from the queue"
+			break
+		}
+		indices := slices.Clone(command.Indices)
+		slices.Sort(indices)
+		indices = slices.Compact(indices)
+		var title string
+		for _, index := range indices {
+			track, err := queueTrack(index)
+			if err != nil {
+				return proposal{}, err
+			}
+			title = track.Info.Title
+		}
+		p.Description = fmt.Sprintf("remove %d songs from the queue", len(indices))
+		if len(indices) == 1 {
+			p.Description = "remove " + title + " from the queue"
+		}
+	case botwire.ActionQueueMove:
+		track, err := queueTrack(command.Index)
+		if err != nil {
+			return proposal{}, err
+		}
+		p.Description = fmt.Sprintf("move %s to position %d in the queue", track.Info.Title, command.To+1)
+	case botwire.ActionQueueJump:
+		track, err := queueTrack(command.Index)
+		if err != nil {
+			return proposal{}, err
+		}
+		p.Description = "play " + track.Info.Title + " now"
+	case botwire.ActionQueueShuffle:
+		p.Description = "shuffle the queue"
+	case botwire.ActionQueueClear:
+		p.Description = "clear the queue"
+	case botwire.ActionQueueType:
+		switch lavaqueue.QueueType(command.QueueType) {
+		case lavaqueue.QueueTypeNormal:
+			p.Description = "turn repeat off"
+		case lavaqueue.QueueTypeRepeatTrack:
+			p.Description = "repeat the song"
+		case lavaqueue.QueueTypeRepeatQueue:
+			p.Description = "repeat the queue"
+		default:
+			return proposal{}, playerError(botwire.ErrorBadRequest, "Unknown queue type %s", command.QueueType)
+		}
+	case botwire.ActionHistoryClear:
+		p.Description = "clear the history"
+	default:
+		return proposal{}, playerError(botwire.ErrorBadRequest, "That can't be proposed")
+	}
+	p.key = fmt.Sprintf("%s|%d|%d|%d|%s|%s|%s", command.Action, command.Position, command.Volume, command.To, command.QueueType, p.Track, strings.Join(p.Targets, ","))
+	return p, nil
+}
+
+// Decision is what became of a proposal a DJ decided on.
+type Decision struct {
+	Proposal botwire.Proposal
+	// Message says what the approved command did, like "Playing Never Gonna Give You Up".
+	Message string
+	// Update is the proposal's Discord message, showing the outcome without the buttons.
+	Update discord.MessageUpdate
+}
+
+// DecideProposal approves or denies a proposal for the DJ djID. An approved one runs right away. The Discord message
+// asking about it is edited unless editMessage is false, for a click on its buttons that updates it itself.
+// A command that fails after the approval returns its error with the decision.
+func (b *Bot) DecideProposal(ctx context.Context, guildID snowflake.ID, id string, djID snowflake.ID, approve bool, editMessage bool) (Decision, error) {
+	p, ok := b.proposals.take(guildID, id, time.Now())
+	if !ok {
+		return Decision{}, playerError(botwire.ErrorNotFound, "That proposal was decided on already, or it expired")
+	}
+	defer b.PlayerChanged(guildID)
+
+	decision := Decision{Proposal: p.Proposal}
+	var err error
+	outcome := "Denied by " + discord.UserMention(djID)
+	if approve {
+		var command botwire.PlayerCommand
+		if command, err = b.retarget(ctx, p); err == nil {
+			decision.Message, err = b.RunPlayerCommand(ctx, command)
+		}
+		outcome = "Approved by " + discord.UserMention(djID)
+		if err != nil {
+			var wireErr *botwire.Error
+			if !errors.As(err, &wireErr) {
+				slog.ErrorContext(ctx, "failed to run proposal", slog.String("action", string(p.Action)), slog.String("guild_id", guildID.String()), tint.Err(err))
+				err = playerError(botwire.ErrorFailed, "Something went wrong, please try again")
+			}
+			outcome += ", but it didn't work: " + err.Error()
+		} else if decision.Message != "" {
+			outcome += " · " + decision.Message
+		}
+	}
+	decision.Update = ui.UpdateComponents(proposalOutcome(p, outcome)...)
+	decision.Update.AllowedMentions = &discord.AllowedMentions{}
+	if editMessage {
+		b.closeProposal(p, outcome)
+	}
+	return decision, err
+}
+
+// retarget points the proposal's command at the songs it was about, which may have moved in the queue since.
+func (b *Bot) retarget(ctx context.Context, p proposal) (botwire.PlayerCommand, error) {
+	command := p.Command
+	player := b.Lavalink.ExistingPlayer(p.GuildID)
+	if player == nil || player.Node == nil {
+		return command, playerError(botwire.ErrorNoPlayer, "No player found")
+	}
+	if p.Track != "" && (player.Track == nil || player.Track.Encoded != p.Track) {
+		return command, playerError(botwire.ErrorNotFound, "That song isn't playing anymore")
+	}
+	if len(p.Targets) == 0 {
+		return command, nil
+	}
+	queue, err := lavaqueue.GetQueue(ctx, player.Node, p.GuildID)
+	if err != nil {
+		return command, err
+	}
+	encoded := make([]string, len(queue.Tracks))
+	for i, track := range queue.Tracks {
+		encoded[i] = track.Encoded
+	}
+	gone := playerError(botwire.ErrorNotFound, "That song isn't in the queue anymore")
+	if command.Action == botwire.ActionQueueRemove && len(command.Indices) > 0 {
+		indices := slices.Clone(command.Indices)
+		slices.Sort(indices)
+		indices = slices.Compact(indices)
+		command.Indices = nil
+		for i, target := range p.Targets {
+			hint := -1
+			if i < len(indices) {
+				hint = indices[i]
+			}
+			if index := relocate(encoded, hint, target); index >= 0 && !slices.Contains(command.Indices, index) {
+				command.Indices = append(command.Indices, index)
+			}
+		}
+		if len(command.Indices) == 0 {
+			return command, playerError(botwire.ErrorNotFound, "Those songs aren't in the queue anymore")
+		}
+		return command, nil
+	}
+	command.Index = relocate(encoded, command.Index, p.Targets[0])
+	if command.Index < 0 {
+		return command, gone
+	}
+	if command.Action == botwire.ActionQueueMove {
+		command.To = min(max(command.To, 0), len(encoded)-1)
+	}
+	return command, nil
+}
+
+// relocate finds the target track in the queue: at index if it is still there, else where it moved to.
+// It returns -1 when the track left the queue.
+func relocate(queue []string, index int, target string) int {
+	if index >= 0 && index < len(queue) && queue[index] == target {
+		return index
+	}
+	return slices.Index(queue, target)
+}
+
+// sweepProposals drops expired proposals, and those of players that are gone, until the bot stops.
+func (b *Bot) sweepProposals() {
+	ticker := time.NewTicker(proposalSweepInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-b.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		expired, orphaned := b.proposals.sweep(time.Now(), func(guildID snowflake.ID) bool {
+			return b.Lavalink.ExistingPlayer(guildID) != nil
+		})
+		for _, p := range expired {
+			b.closeProposal(p, "Expired, no DJ answered in time")
+			b.PlayerChanged(p.GuildID)
+		}
+		for _, p := range orphaned {
+			b.closeProposal(p, "The music stopped")
+		}
+	}
+}
+
+// closeProposal shows the outcome on the proposal's Discord message, if it has one.
+func (b *Bot) closeProposal(p proposal, outcome string) {
+	if p.MessageID == 0 {
+		return
+	}
+	update := ui.UpdateComponents(proposalOutcome(p, outcome)...)
+	update.AllowedMentions = &discord.AllowedMentions{}
+	if _, err := b.Discord.Rest.UpdateMessage(p.ChannelID, p.MessageID, update); err != nil {
+		slog.Error("failed to update proposal message", slog.String("guild_id", p.GuildID.String()), tint.Err(err))
+	}
+}
+
+// ProposalCustomID is the custom id of a proposal's approve or deny button.
+func ProposalCustomID(id string, decision string) string {
+	return "/dj/proposal/" + id + "/" + decision
+}
+
+// proposalComponents ask the DJs about a proposal, with buttons to approve or deny it.
+func proposalComponents(p proposal) []discord.LayoutComponent {
+	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,
+		discord.NewTextDisplay(fmt.Sprintf("### DJ approval needed\n%s wants to %s\n-# Only DJs can decide. Expires %s",
+			discord.UserMention(p.UserID), p.Description, discord.FormattedTimestampMention(p.ExpiresAt.Unix(), discord.TimestampStyleRelative))),
+		discord.NewActionRow(
+			discord.NewSuccessButton("Approve", ProposalCustomID(p.ID, "approve")),
+			discord.NewDangerButton("Deny", ProposalCustomID(p.ID, "deny")),
+		),
+	)}
+}
+
+// proposalOutcome shows what became of a proposal, without its buttons.
+func proposalOutcome(p proposal, outcome string) []discord.LayoutComponent {
+	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,
+		discord.NewTextDisplay(fmt.Sprintf("%s wanted to %s\n-# %s", discord.UserMention(p.UserID), p.Description, outcome)),
+	)}
+}
+
+// PlayerStopped drops the guild's proposals once its player is gone, since there is nothing left to change.
+func (b *Bot) PlayerStopped(guildID snowflake.ID) {
+	for _, p := range b.proposals.drop(guildID) {
+		b.closeProposal(p, "The music stopped")
+	}
+}
