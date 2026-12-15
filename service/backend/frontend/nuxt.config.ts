@@ -4,6 +4,14 @@ const backend = process.env.KITTYBOT_BACKEND_URL || "http://127.0.0.1:8080";
 
 export default defineNuxtConfig({
   ssr: false,
+  // The same code builds the same files, so the workflow can tell whether the backend changed by its binary. Nuxt
+  // otherwise stamps a random build id into every page.
+  buildId: "kittybot",
+  experimental: {
+    // The app manifest (_nuxt/builds/latest.json) checks for new deployments, which a static single page app doesn't
+    // need. It would also be cached forever with the rest of _nuxt/.
+    appManifest: false,
+  },
   compatibilityDate: "2026-01-01",
   modules: ["@nuxt/ui"],
   css: ["~/assets/css/main.css"],
@@ -29,6 +37,13 @@ export default defineNuxtConfig({
   },
   nitro: {
     preset: "static",
+    hooks: {
+      // Nuxt writes the build time into each page as prerenderedAt, which a single page app doesn't use. Zeroing it
+      // keeps builds of the same code identical. Should the format change, the backend just deploys more often.
+      "prerender:generate"(route) {
+        route.contents = route.contents?.replace(/("prerenderedAt":1,"serverRendered":2\},)\d+/, (_, head: string) => `${head}0`);
+      },
+    },
   },
   app: {
     head: {

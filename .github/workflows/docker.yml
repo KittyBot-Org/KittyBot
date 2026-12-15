@@ -1,6 +1,13 @@
 name: Build and Deploy
 
-on: [ push ]
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build and deploy every image, changed or not
+        type: boolean
+        default: false
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -12,22 +19,85 @@ permissions:
   actions: write
 
 jobs:
-  build:
+  # Every service is deployed only when its program changed, so a push to the website doesn't restart the gateway and
+  # reconnect every shard. Go and the website build the same files from the same code, so the services' binaries tell:
+  # each image carries the sha256 of its binary and Dockerfile as a label, and a new image is built when it differs.
+  # The backend's binary embeds the website, so website changes count too.
+  changes:
     runs-on: ubuntu-latest
+    outputs:
+      bot: ${{ steps.check.outputs.bot }}
+      bot_hash: ${{ steps.check.outputs.bot_hash }}
+      gateway: ${{ steps.check.outputs.gateway }}
+      gateway_hash: ${{ steps.check.outputs.gateway_hash }}
+      backend: ${{ steps.check.outputs.backend }}
+      backend_hash: ${{ steps.check.outputs.backend_hash }}
+      any: ${{ steps.check.outputs.any }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Docker meta
-        id: meta
-        uses: docker/metadata-action@v6
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
-          images: ghcr.io/${{ github.repository }}-bot
-          tags: |
-            type=ref,event=branch
-            type=ref,event=tag
-            type=ref,event=pr
-            type=sha,prefix=
+          go-version-file: go.mod
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: service/backend/frontend/package-lock.json
+
+      - name: Build the website
+        working-directory: service/backend/frontend
+        run: |
+          npm ci
+          npm run embed
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compare the binaries with the deployed images
+        id: check
+        env:
+          # Tags always build, and a manual run can ask for every image.
+          FORCE: ${{ startsWith(github.ref, 'refs/tags/') || inputs.force == true }}
+        run: |
+          repository="${GITHUB_REPOSITORY,,}"
+          # The image tag for this branch, as docker/metadata-action names it.
+          tag="${GITHUB_REF_NAME//\//-}"
+          any=false
+          for service in bot gateway backend; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o "bin/$service" "./cmd/$service"
+            hash=$(cat "bin/$service" "cmd/$service/Dockerfile" | sha256sum | cut -d ' ' -f 1)
+            deployed=$(docker buildx imagetools inspect "ghcr.io/$repository-$service:$tag" --format '{{json .Image}}' 2>/dev/null \
+              | jq -r '.["linux/amd64"].config.Labels["dev.kittybot.binary.sha256"] // empty' || true)
+            changed=true
+            if [ "$FORCE" != "true" ] && [ "$hash" = "$deployed" ]; then
+              changed=false
+            fi
+            echo "$service: $hash, deployed ${deployed:-nothing}, changed: $changed"
+            echo "$service=$changed" >> "$GITHUB_OUTPUT"
+            echo "${service}_hash=$hash" >> "$GITHUB_OUTPUT"
+            if [ "$changed" = "true" ]; then
+              any=true
+            fi
+          done
+          echo "any=$any" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs:
+      - changes
+    if: needs.changes.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -42,7 +112,20 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Docker meta
+        id: meta
+        if: needs.changes.outputs.bot == 'true'
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}-bot
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=ref,event=pr
+            type=sha,prefix=
+
       - name: Build and push
+        if: needs.changes.outputs.bot == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -50,12 +133,15 @@ jobs:
           platforms: linux/amd64,linux/arm/v7,linux/arm64/v8
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            dev.kittybot.binary.sha256=${{ needs.changes.outputs.bot_hash }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Docker meta gateway
         id: meta-gateway
+        if: needs.changes.outputs.gateway == 'true'
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}-gateway
@@ -66,6 +152,7 @@ jobs:
             type=sha,prefix=
 
       - name: Build and push gateway
+        if: needs.changes.outputs.gateway == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -73,12 +160,15 @@ jobs:
           platforms: linux/amd64,linux/arm/v7,linux/arm64/v8
           push: true
           tags: ${{ steps.meta-gateway.outputs.tags }}
-          labels: ${{ steps.meta-gateway.outputs.labels }}
+          labels: |
+            ${{ steps.meta-gateway.outputs.labels }}
+            dev.kittybot.binary.sha256=${{ needs.changes.outputs.gateway_hash }}
           cache-from: type=gha,scope=gateway
           cache-to: type=gha,scope=gateway,mode=max
 
       - name: Docker meta backend
         id: meta-backend
+        if: needs.changes.outputs.backend == 'true'
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}-backend
@@ -89,6 +179,7 @@ jobs:
             type=sha,prefix=
 
       - name: Build and push backend
+        if: needs.changes.outputs.backend == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -96,7 +187,9 @@ jobs:
           platforms: linux/amd64,linux/arm/v7,linux/arm64/v8
           push: true
           tags: ${{ steps.meta-backend.outputs.tags }}
-          labels: ${{ steps.meta-backend.outputs.labels }}
+          labels: |
+            ${{ steps.meta-backend.outputs.labels }}
+            dev.kittybot.binary.sha256=${{ needs.changes.outputs.backend_hash }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,scope=backend,mode=max
 
@@ -106,6 +199,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # One Watchtower update URL for the bot, the gateway and the backend, e.g. /v1/update?image=<bot image>,<gateway image>,<backend image>
+      # Watchtower only restarts the containers whose image changed.
       DEPLOY_URL: ${{ secrets.DEPLOY_URL }}
     steps:
       - name: Deploy
