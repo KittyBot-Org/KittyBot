@@ -14,12 +14,8 @@ import (
 	"github.com/kittybot-org/kittybot/internal/config"
 	"github.com/kittybot-org/kittybot/internal/log"
 	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/version"
 	"github.com/kittybot-org/kittybot/service/backend"
-)
-
-var (
-	Version = "dev"
-	Commit  = "unknown"
 )
 
 func main() {
@@ -37,7 +33,7 @@ func main() {
 	slog.Info("Config loaded", slog.String("config", cfg.String()))
 	log.Setup(cfg.Log)
 
-	shutdown, err := otel.Setup("kittybot-backend", Version, cfg.Otel)
+	shutdown, err := otel.Setup("kittybot-backend", version.Version, cfg.Otel)
 	if err != nil {
 		slog.Error("failed to setup otel", tint.Err(err))
 		return
@@ -50,7 +46,7 @@ func main() {
 		}
 	}()
 
-	s, err := backend.New(cfg, Version, Commit)
+	s, err := backend.New(cfg, version.Version, version.Commit)
 	if err != nil {
 		slog.Error("failed to create backend", tint.Err(err))
 		return

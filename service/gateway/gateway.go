@@ -26,6 +26,7 @@ import (
 // Gateway owns the Discord shards, the memory cache, and the HTTP cache API.
 type Gateway struct {
 	Config Config
+	info   gatewaywire.Info
 	cache  *Cache
 	rest   rest.Rest
 	nats   *nats.Conn
@@ -34,9 +35,10 @@ type Gateway struct {
 	subs   []*nats.Subscription
 }
 
-func New(cfg Config) *Gateway {
+func New(cfg Config, version string, commit string) *Gateway {
 	return &Gateway{
 		Config: cfg,
+		info:   gatewaywire.Info{Version: version, Commit: commit, Started: time.Now()},
 		cache:  NewCache(),
 	}
 }
@@ -78,7 +80,11 @@ func (g *Gateway) Start() error {
 	if err != nil {
 		return fmt.Errorf("subscribe shards: %w", err)
 	}
-	g.subs = []*nats.Subscription{sendSub, shardSub}
+	infoSub, err := nc.Subscribe(gatewaywire.SubjectInfo, g.onInfo)
+	if err != nil {
+		return fmt.Errorf("subscribe info: %w", err)
+	}
+	g.subs = []*nats.Subscription{sendSub, shardSub, infoSub}
 
 	g.http = &http.Server{
 		Addr:    g.Config.Gateway.Address(),
@@ -219,6 +225,17 @@ func (g *Gateway) onSend(msg *nats.Msg) {
 		return
 	}
 	g.reply(msg, gatewaywire.SendResponse{})
+}
+
+func (g *Gateway) onInfo(msg *nats.Msg) {
+	data, err := json.Marshal(g.info)
+	if err != nil {
+		slog.Error("failed to encode info", tint.Err(err))
+		return
+	}
+	if err = msg.Respond(data); err != nil {
+		slog.Error("failed to answer info request", tint.Err(err))
+	}
 }
 
 func (g *Gateway) onShards(msg *nats.Msg) {

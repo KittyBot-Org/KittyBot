@@ -15,6 +15,7 @@ import (
 	"github.com/kittybot-org/kittybot/internal/config"
 	"github.com/kittybot-org/kittybot/internal/log"
 	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/version"
 	"github.com/kittybot-org/kittybot/service/gateway"
 )
 
@@ -32,7 +33,7 @@ func main() {
 	slog.Info("Config loaded", slog.String("config", cfg.String()))
 	log.Setup(cfg.Log)
 
-	shutdown, err := otel.Setup("kittybot-gateway", "dev", cfg.Otel)
+	shutdown, err := otel.Setup("kittybot-gateway", version.Version, cfg.Otel)
 	if err != nil {
 		slog.Error("failed to setup otel", tint.Err(err))
 		return
@@ -45,7 +46,7 @@ func main() {
 		}
 	}()
 
-	g := gateway.New(cfg)
+	g := gateway.New(cfg, version.Version, version.Commit)
 	defer g.Close()
 
 	if err := g.Start(); err != nil {

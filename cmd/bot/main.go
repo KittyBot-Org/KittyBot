@@ -14,13 +14,9 @@ import (
 	"github.com/kittybot-org/kittybot/internal/config"
 	"github.com/kittybot-org/kittybot/internal/log"
 	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/version"
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/commands"
-)
-
-var (
-	Version = "dev"
-	Commit  = "unknown"
 )
 
 func main() {
@@ -38,7 +34,7 @@ func main() {
 	slog.Info("Config loaded", slog.String("config", cfg.String()))
 	log.Setup(cfg.Log)
 
-	shutdown, err := otel.Setup("kittybot-bot", Version, cfg.Otel)
+	shutdown, err := otel.Setup("kittybot-bot", version.Version, cfg.Otel)
 	if err != nil {
 		slog.Error("failed to setup otel", tint.Err(err))
 		return
@@ -51,7 +47,7 @@ func main() {
 		}
 	}()
 
-	b, err := bot.New(cfg, Version, Commit)
+	b, err := bot.New(cfg, version.Version, version.Commit)
 	if err != nil {
 		slog.Error("failed to create bot", tint.Err(err))
 		return

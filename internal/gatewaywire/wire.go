@@ -2,6 +2,7 @@ package gatewaywire
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
@@ -11,6 +12,7 @@ const (
 	SubjectEvents = "kittybot.gateway.events"
 	SubjectSend   = "kittybot.gateway.send"
 	SubjectShards = "kittybot.gateway.shards"
+	SubjectInfo   = "kittybot.gateway.info"
 )
 
 // Event is one Discord dispatch, published to every bot session.
@@ -31,6 +33,13 @@ type SendRequest struct {
 // SendResponse is the reply to a SendRequest.
 type SendResponse struct {
 	Error string `json:"error,omitempty"`
+}
+
+// Info says which build of the gateway process runs and since when, the reply on SubjectInfo.
+type Info struct {
+	Version string    `json:"version"`
+	Commit  string    `json:"commit"`
+	Started time.Time `json:"started"`
 }
 
 // ShardStatus is one shard owned by the gateway process.
