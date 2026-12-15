@@ -69,7 +69,9 @@ export function usePlayer(guildID: Ref<string>) {
     if (!player?.track) {
       return 0;
     }
-    const elapsed = player.paused ? 0 : now.value - receivedAt.value;
+    // The speed filter moves through the song faster or slower.
+    const speed = (player.filters?.timescale?.speed ?? 1) * (player.filters?.timescale?.rate ?? 1);
+    const elapsed = player.paused ? 0 : (now.value - receivedAt.value) * speed;
     return Math.min(player.position + elapsed, player.track.length);
   });
 

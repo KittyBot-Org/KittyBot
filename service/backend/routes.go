@@ -18,6 +18,8 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.HandleFunc("GET /api/config", s.handleConfig)
 	mux.HandleFunc("GET /api/info", s.handleInfo)
 	mux.HandleFunc("GET /api/shards", s.handleShards)
+	mux.HandleFunc("GET /api/status", s.handleStatus)
+	mux.HandleFunc("GET /api/filters", s.handleFilterPresets)
 	mux.HandleFunc("GET /api/commands", s.handleCommands)
 	mux.HandleFunc("GET /invite", s.handleInvite)
 	mux.HandleFunc("GET /support", s.handleSupport)
@@ -30,6 +32,7 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.HandleFunc("GET /api/me", s.handleMe)
 	mux.HandleFunc("GET /api/me/library", s.requireLogin(s.handleLibrary))
 	mux.HandleFunc("GET /api/me/voice", s.requireLogin(s.handleVoiceGuilds))
+	mux.HandleFunc("GET /api/search", s.requireLogin(s.handleSearch))
 	mux.HandleFunc("POST /api/me/playlists", s.requireLogin(s.handleCreatePlaylist))
 	mux.HandleFunc("POST /api/me/playlists/{playlist}/tracks", s.requireLogin(s.handleAddPlaylistTracks))
 	mux.HandleFunc("GET /api/me/playlists/{playlist}/tracks", s.requireLogin(s.handlePlaylistTracks))
@@ -69,7 +72,6 @@ func (s *Server) routes() (http.Handler, error) {
 
 	mux.HandleFunc("GET /api/guilds/{guild}/player", s.requireGuild(accessMember, s.handlePlayer))
 	mux.HandleFunc("GET /api/guilds/{guild}/player/events", s.requireGuild(accessMember, s.handlePlayerEvents))
-	mux.HandleFunc("GET /api/guilds/{guild}/player/search", s.requireGuild(accessMember, s.handlePlayerSearch))
 	mux.HandleFunc("POST /api/guilds/{guild}/player/{action}", s.requireGuild(accessMember, s.handlePlayerCommand))
 
 	mux.HandleFunc("GET /api/dev/guilds", s.requireLogin(s.handleDevGuilds))

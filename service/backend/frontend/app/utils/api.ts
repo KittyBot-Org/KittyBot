@@ -34,6 +34,18 @@ export function formatDuration(ms: number): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
 }
 
+// formatUptime says how long ago something started in its two biggest units, like "3 days 4 hours".
+export function formatUptime(since: string, now = Date.now()): string {
+  let seconds = Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000));
+  const parts: string[] = [];
+  for (const [unit, length] of [["day", 86400], ["hour", 3600], ["minute", 60]] as const) {
+    const count = Math.floor(seconds / length);
+    seconds %= length;
+    if (count > 0) parts.push(`${count} ${unit}${count === 1 ? "" : "s"}`);
+  }
+  return parts.slice(0, 2).join(" ") || "less than a minute";
+}
+
 export function formatDate(value: string): string {
   return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

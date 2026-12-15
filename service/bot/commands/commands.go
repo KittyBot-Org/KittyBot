@@ -84,6 +84,9 @@ func New(b *bot.Bot) handler.Router {
 	router.Route("/filter", func(r handler.Router) {
 		r.Use(cmds.OnHasPlayer)
 		r.Use(cmds.OnDJMode)
+		r.SlashCommand("/editor", cmds.OnFilterEditor)
+		r.Component("/edit/{edit}", cmds.OnFilterEdit)
+		r.Component("/preset", cmds.OnFilterEdit)
 		r.SlashCommand("/bass-boost", cmds.OnPlayerBassBoost)
 		r.SlashCommand("/equalizer", cmds.OnFilterEqualizer)
 		r.SlashCommand("/karaoke", cmds.OnFilterKaraoke)

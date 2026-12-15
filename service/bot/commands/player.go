@@ -81,6 +81,14 @@ var playCommand = discord.SlashCommandCreate{
 					Value: string(lavalink.SearchTypeSoundCloud),
 				},
 				{
+					Name:  "Spotify",
+					Value: "spsearch",
+				},
+				{
+					Name:  "Apple Music",
+					Value: "amsearch",
+				},
+				{
 					Name:  "Deezer",
 					Value: "dzsearch",
 				},
@@ -217,6 +225,10 @@ var filterCommand = discord.SlashCommandCreate{
 	Name:        "filter",
 	Description: "Changes how the music sounds",
 	Options: []discord.ApplicationCommandOption{
+		discord.ApplicationCommandOptionSubCommand{
+			Name:        "editor",
+			Description: "Opens an editor with presets and buttons for the filters",
+		},
 		discord.ApplicationCommandOptionSubCommand{
 			Name:        "bass-boost",
 			Description: "Enables or disables bass boost of the music player.",

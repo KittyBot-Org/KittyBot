@@ -6,9 +6,11 @@ const { data: config } = useSiteConfig();
 
 const links = computed<NavigationMenuItem[]>(() => {
   const items: NavigationMenuItem[] = [
+    { label: "Home", to: "/", icon: "i-lucide-house", exact: true },
     { label: "Commands", to: "/commands", icon: "i-lucide-terminal" },
     { label: "Player", to: "/player", icon: "i-lucide-disc-3" },
     { label: "Dashboard", to: "/guilds", icon: "i-lucide-layout-dashboard" },
+    { label: "Status", to: "/status", icon: "i-lucide-activity" },
   ];
   if (me.value?.dev) {
     items.push({ label: "Dev", to: "/dev", icon: "i-lucide-wrench" });

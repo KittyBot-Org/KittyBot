@@ -42,6 +42,24 @@ export interface Shard {
   ping: number;
 }
 
+export interface PartStatus {
+  online: boolean;
+  since?: string;
+  // Which build runs, for KittyBot's own parts.
+  version?: string;
+  commit?: string;
+}
+
+// How KittyBot's parts are doing. music is empty while the bot is down.
+export interface ServiceStatus {
+  website: PartStatus;
+  bot: PartStatus;
+  gateway: PartStatus;
+  shards: Shard[];
+  music: PartStatus[];
+  checked_at: string;
+}
+
 export interface CommandOption {
   name: string;
   description: string;
@@ -228,8 +246,30 @@ export interface Player {
   queue_type: QueueType;
   queue: Track[];
   history: Track[];
+  filters: Filters;
   // dj is the server's DJ mode, null when it has no DJ role.
   dj: DJMode | null;
+}
+
+// Filters change how the music sounds, in Lavalink's format. What isn't set is off.
+export interface Filters {
+  equalizer?: { band: number; gain: number }[];
+  timescale?: { speed: number; pitch: number; rate: number };
+  tremolo?: { frequency: number; depth: number };
+  vibrato?: { frequency: number; depth: number };
+  rotation?: { rotationHz: number };
+  karaoke?: { level: number; monoLevel: number; filterBand: number; filterWidth: number };
+  lowPass?: { smoothing: number };
+  // Set with the /filter commands; the editor keeps them.
+  distortion?: Record<string, number>;
+  channelMix?: Record<string, number>;
+}
+
+export interface FilterPreset {
+  id: string;
+  name: string;
+  emoji: string;
+  filters: Filters;
 }
 
 // DJMode is how the DJ role works right now. While it is active, what non-DJs do becomes a proposal a DJ decides on.
@@ -267,7 +307,20 @@ export interface PlayerView {
 
 export interface SearchResult {
   playlist?: string;
+  // The link the songs are behind, when they came from one.
+  url?: string;
   tracks: Track[];
+  // The albums, artists and playlists a search found, not their songs.
+  collections?: Collection[];
+}
+
+export interface Collection {
+  type: "album" | "artist" | "playlist";
+  name: string;
+  author?: string;
+  url: string;
+  artwork_url?: string;
+  tracks?: number;
 }
 
 export interface LibraryTrack {

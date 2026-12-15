@@ -47,7 +47,15 @@ type StatsResponse struct {
 	Version  string        `json:"version"`
 	Commit   string        `json:"commit"`
 	Started  time.Time     `json:"started"`
+	Nodes    []NodeStatus  `json:"nodes,omitempty"`
 	Guilds   []GuildPlayer `json:"guilds,omitempty"`
+}
+
+// NodeStatus is how a Lavalink node, which plays the music, is doing.
+type NodeStatus struct {
+	Online bool `json:"online"`
+	// Uptime is how long it runs in milliseconds, 0 until it told.
+	Uptime int64 `json:"uptime,omitempty"`
 }
 
 // GuildPlayer sums up one guild's player for the dev page.
@@ -85,6 +93,8 @@ type Player struct {
 	QueueType string  `json:"queue_type"`
 	Queue     []Track `json:"queue"`
 	History   []Track `json:"history"`
+	// Filters change how the music sounds.
+	Filters lavalink.Filters `json:"filters"`
 	// DJ is the guild's DJ mode, nil when the guild has no DJ role.
 	DJ *DJMode `json:"dj"`
 }
@@ -203,6 +213,8 @@ const (
 	ActionProposalMute PlayerAction = "proposal_mute"
 	// ActionUnmute lets the muted Target propose again. Only DJs may.
 	ActionUnmute PlayerAction = "unmute"
+	// ActionFilters replaces the filters with Filters.
+	ActionFilters PlayerAction = "filters"
 	// ActionDJMode turns the guild's DJ mode on or off, as Enabled says. Only DJs may.
 	ActionDJMode PlayerAction = "dj_mode"
 )
@@ -224,7 +236,8 @@ type PlayerCommand struct {
 	Proposal  string   `json:"proposal,omitempty"`
 	Enabled   bool     `json:"enabled,omitempty"`
 
-	Target snowflake.ID `json:"target,omitempty"`
+	Target  snowflake.ID      `json:"target,omitempty"`
+	Filters *lavalink.Filters `json:"filters,omitempty"`
 }
 
 // ErrorCode says why a request failed, so the backend can pick an HTTP status.
@@ -264,9 +277,8 @@ type PlayerResponse struct {
 
 // SearchRequest loads tracks for Query. Source is a Lavalink search prefix like ytsearch, used when Query isn't a URL.
 type SearchRequest struct {
-	GuildID snowflake.ID `json:"guild_id"`
-	Query   string       `json:"query"`
-	Source  string       `json:"source,omitempty"`
+	Query  string `json:"query"`
+	Source string `json:"source,omitempty"`
 }
 
 type SearchResponse struct {
@@ -274,4 +286,18 @@ type SearchResponse struct {
 	// Playlist is the name of the playlist, album or artist Query loaded, if it loaded one.
 	Playlist string  `json:"playlist,omitempty"`
 	Tracks   []Track `json:"tracks"`
+	// Collections are the albums, artists and playlists a search found. Searching for a URL of one loads its songs.
+	Collections []Collection `json:"collections,omitempty"`
+}
+
+// Collection is an album, artist or playlist on a music service.
+type Collection struct {
+	// Type is album, artist or playlist.
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	Author     string `json:"author,omitempty"`
+	URL        string `json:"url"`
+	ArtworkURL string `json:"artwork_url,omitempty"`
+	// Tracks is how many songs it has, 0 when that isn't known.
+	Tracks int `json:"tracks,omitempty"`
 }

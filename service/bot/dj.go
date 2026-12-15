@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +24,7 @@ import (
 	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/cacheclient"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/filters"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -655,10 +657,19 @@ func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command
 		}
 	case botwire.ActionHistoryClear:
 		p.Description = "clear the history"
+	case botwire.ActionFilters:
+		if command.Filters == nil {
+			return proposal{}, playerError(botwire.ErrorBadRequest, "Tell me which filters to set")
+		}
+		p.Description = "turn the filters off"
+		if name := filters.Name(*command.Filters); name != "" {
+			p.Description = "set the filters to " + name
+		}
 	default:
 		return proposal{}, playerError(botwire.ErrorBadRequest, "That can't be proposed")
 	}
-	p.key = fmt.Sprintf("%s|%d|%d|%d|%s|%s|%s|%s", command.Action, command.Position, command.Volume, command.To, command.QueueType, p.Track, strings.Join(p.Targets, ","), strings.Join(command.Encoded, ","))
+	wanted, _ := json.Marshal(command.Filters)
+	p.key = fmt.Sprintf("%s|%d|%d|%d|%s|%s|%s|%s|%s", command.Action, command.Position, command.Volume, command.To, command.QueueType, p.Track, strings.Join(p.Targets, ","), strings.Join(command.Encoded, ","), wanted)
 	return p, nil
 }
 

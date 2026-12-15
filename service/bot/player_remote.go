@@ -22,6 +22,7 @@ import (
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/filters"
 )
 
 // The website's music player talks to the bot over NATS, since the bot owns the Lavalink players.
@@ -62,6 +63,12 @@ func (b *Bot) onStatsRequest(ctx context.Context, request botwire.StatsRequest) 
 		Version:  b.Version,
 		Commit:   b.Commit,
 		Started:  b.Started,
+	}
+	for node := range b.Lavalink.Nodes() {
+		response.Nodes = append(response.Nodes, botwire.NodeStatus{
+			Online: node.Status() == disgolink.StatusConnected,
+			Uptime: node.Stats().Uptime.Milliseconds(),
+		})
 	}
 	if !request.Guilds {
 		return response
@@ -166,6 +173,7 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	snapshot.Active = true
 	snapshot.Paused = player.Paused
 	snapshot.Volume = player.Volume
+	snapshot.Filters = filters.Clean(player.Filters)
 	snapshot.Position = player.Position().Milliseconds()
 	if voiceState, ok := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID); ok {
 		snapshot.VoiceChannelID = voiceState.ChannelID
@@ -613,6 +621,19 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 			return "", err
 		}
 		return "Cleared the history", nil
+
+	case botwire.ActionFilters:
+		if command.Filters == nil {
+			return "", playerError(botwire.ErrorBadRequest, "Tell me which filters to set")
+		}
+		wanted := filters.Clean(*command.Filters)
+		if err = player.Update(ctx, disgolink.WithFilters(wanted)); err != nil {
+			return "", err
+		}
+		if name := filters.Name(wanted); name != "" {
+			return "Set the filters to " + name, nil
+		}
+		return "Turned the filters off", nil
 	}
 	return "", playerError(botwire.ErrorBadRequest, "Unknown action %s", command.Action)
 }
@@ -672,6 +693,7 @@ func (b *Bot) onPlayerSearch(ctx context.Context, request botwire.SearchRequest)
 		return response
 	}
 	query = SearchQuery(query, request.Source)
+	collections := collectionsAsync(ctx, node, query, "")
 
 	result, err := node.Rest.LoadTracks(ctx, query)
 	if err != nil {
@@ -695,6 +717,7 @@ func (b *Bot) onPlayerSearch(ctx context.Context, request botwire.SearchRequest)
 	for _, track := range tracks {
 		response.Tracks = append(response.Tracks, wireTrack(track))
 	}
+	response.Collections = <-collections
 	return response
 }
 

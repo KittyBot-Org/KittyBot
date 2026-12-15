@@ -19,6 +19,7 @@ import (
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/filters"
 )
 
 // streamKeepAlive is how often the player stream writes a comment, so proxies don't close a quiet stream.
@@ -97,6 +98,11 @@ func withoutMutes(player *botwire.Player) *botwire.Player {
 	dj.Muted = nil
 	stripped.DJ = &dj
 	return &stripped
+}
+
+// handleFilterPresets lists the presets of the player's filter editor.
+func (s *Server) handleFilterPresets(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, filters.Presets)
 }
 
 // playerStatus is the HTTP status for a failed player request.
@@ -232,7 +238,8 @@ type playerCommandBody struct {
 	Proposal  string   `json:"proposal"`
 	Enabled   bool     `json:"enabled"`
 
-	Target snowflake.ID `json:"target"`
+	Target  snowflake.ID    `json:"target"`
+	Filters json.RawMessage `json:"filters"`
 }
 
 var playerActions = map[botwire.PlayerAction]bool{
@@ -256,6 +263,7 @@ var playerActions = map[botwire.PlayerAction]bool{
 	botwire.ActionProposalDeny:    true,
 	botwire.ActionProposalMute:    true,
 	botwire.ActionUnmute:          true,
+	botwire.ActionFilters:         true,
 	botwire.ActionDJMode:          true,
 }
 
@@ -269,7 +277,7 @@ func (s *Server) handlePlayerCommand(w http.ResponseWriter, r *http.Request, cur
 	if r.ContentLength != 0 && !decodeJSON(w, r, &body) {
 		return
 	}
-	if action == botwire.ActionPlay && len(body.Encoded) > 100 {
+	if action == botwire.ActionPlay && len(body.Encoded) > maxPlaylistAdd {
 		writeError(w, http.StatusBadRequest, "That's too many songs at once")
 		return
 	}
@@ -282,6 +290,16 @@ func (s *Server) handlePlayerCommand(w http.ResponseWriter, r *http.Request, cur
 			writeError(w, http.StatusNotFound, "That isn't one of your saved songs or playlists")
 			return
 		}
+	}
+
+	var wanted *lavalink.Filters
+	if action == botwire.ActionFilters {
+		parsed, err := filters.Parse(body.Filters)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "Those filters don't work")
+			return
+		}
+		wanted = &parsed
 	}
 
 	response, err := botwire.Request[botwire.PlayerResponse](r.Context(), s.NATS, botwire.SubjectPlayerCommand, botwire.PlayerCommand{
@@ -299,6 +317,7 @@ func (s *Server) handlePlayerCommand(w http.ResponseWriter, r *http.Request, cur
 		Proposal:  body.Proposal,
 		Enabled:   body.Enabled,
 		Target:    body.Target,
+		Filters:   wanted,
 	})
 	if err != nil {
 		writeBotError(w, r, err)
@@ -360,7 +379,8 @@ func (s *Server) ownsSavedQuery(ctx context.Context, userID snowflake.ID, guildI
 // searchSources are the search prefixes the page offers.
 var searchSources = map[string]bool{"": true, "ytsearch": true, "ytmsearch": true, "scsearch": true, "spsearch": true, "amsearch": true, "dzsearch": true}
 
-func (s *Server) handlePlayerSearch(w http.ResponseWriter, r *http.Request, _ *session, _ login, guild guildAccess) {
+// handleSearch finds songs, or loads the ones behind a link. Finding them plays nothing, so it needs no server.
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, _ *session, _ login) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	source := r.URL.Query().Get("source")
 	if query == "" || len(query) > 500 {
@@ -371,7 +391,7 @@ func (s *Server) handlePlayerSearch(w http.ResponseWriter, r *http.Request, _ *s
 		writeError(w, http.StatusBadRequest, "Unknown search source")
 		return
 	}
-	response, err := botwire.Request[botwire.SearchResponse](r.Context(), s.NATS, botwire.SubjectPlayerSearch, botwire.SearchRequest{GuildID: guild.ID, Query: query, Source: source})
+	response, err := botwire.Request[botwire.SearchResponse](r.Context(), s.NATS, botwire.SubjectPlayerSearch, botwire.SearchRequest{Query: query, Source: source})
 	if err != nil {
 		writeBotError(w, r, err)
 		return

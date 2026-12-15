@@ -115,24 +115,7 @@ func (s *Server) handleShards(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "Failed to load shards")
 		return
 	}
-	guilds := make(map[int]int, len(shards))
-	if len(shards) > 0 {
-		for guild := range s.Cache.Guilds() {
-			guilds[int(uint64(guild.ID)>>22%uint64(len(shards)))]++
-		}
-	}
-	type shard struct {
-		ID     int    `json:"id"`
-		Guilds int    `json:"guilds"`
-		Status string `json:"status"`
-		Ping   int64  `json:"ping"`
-	}
-	payload := make([]shard, 0, len(shards))
-	for _, status := range shards {
-		payload = append(payload, shard{ID: status.ID, Guilds: guilds[status.ID], Status: status.Status, Ping: status.LatencyMS})
-	}
-	slices.SortFunc(payload, func(a, b shard) int { return a.ID - b.ID })
-	writeJSON(w, http.StatusOK, payload)
+	writeJSON(w, http.StatusOK, newShards(shards, s.shardGuilds))
 }
 
 // handleInvite sends the user to add the bot. With guild_id, Discord picks that guild already.

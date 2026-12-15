@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
+	"github.com/kittybot-org/kittybot/internal/filters"
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
@@ -27,7 +28,7 @@ const (
 	gateNone gate = iota
 	// gatePropose makes it a proposal for non-DJs while DJ mode applies.
 	gatePropose
-	// gateDJOnly keeps it for DJs while DJ mode applies, for what can't be proposed, like filters.
+	// gateDJOnly keeps it for DJs while DJ mode applies, for what can't be proposed, like the /filter commands.
 	gateDJOnly
 )
 
@@ -78,6 +79,10 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			return command, gateNone, nil
 		}
 		path := data.CommandPath()
+		if path == "/filter/editor" {
+			// Looking at the filters is fine, changing them is up to the editor's buttons.
+			return command, gateNone, nil
+		}
 		if strings.HasPrefix(path, "/filter/") {
 			return command, gateDJOnly, nil
 		}
@@ -161,6 +166,13 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			command.QueueType = string(nextRepeat(queue.Type))
 		case customID == "/queue/clear-yes":
 			command.Action = botwire.ActionQueueClear
+		case strings.HasPrefix(customID, "/filter/"):
+			edited, ok := filters.Edit(player.Filters, filterEdit(i.Data))
+			if !ok {
+				return command, gatePropose, &botwire.Error{Code: botwire.ErrorNotFound, Message: "That filter doesn't exist any more, open the editor again"}
+			}
+			command.Action = botwire.ActionFilters
+			command.Filters = &edited
 		case strings.HasPrefix(customID, "/queue/history-clear/"):
 			command.Action = botwire.ActionHistoryClear
 		default:

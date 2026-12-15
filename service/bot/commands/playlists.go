@@ -94,6 +94,14 @@ var playlistsCommand = discord.SlashCommandCreate{
 							Value: string(lavalink.SearchTypeSoundCloud),
 						},
 						{
+							Name:  "Spotify",
+							Value: "spsearch",
+						},
+						{
+							Name:  "Apple Music",
+							Value: "amsearch",
+						},
+						{
 							Name:  "Deezer",
 							Value: "dzsearch",
 						},
@@ -217,36 +225,23 @@ func (c *commands) OnPlaylistAdd(data discord.SlashCommandInteractionData, e *ha
 	query := data.String("query")
 
 	source, _ := data.OptString("source")
-	query = bot.SearchQuery(query, source)
 
+	// Anyone can type a playlist's id, so only the user's own can be changed.
+	if _, err := c.ownPlaylist(e.Ctx, e.User().ID, int64(playlistID)); err != nil {
+		return e.CreateMessage(libraryError(err, "Failed to get playlist"))
+	}
 	if err := e.DeferCreateMessage(false); err != nil {
 		return err
 	}
 
-	result, err := c.Lavalink.BestNode().Rest.LoadTracks(context.Background(), query)
-	if err != nil {
-		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to load song", err))
+	tracks, _, err := c.LoadQuery(e.Ctx, c.Lavalink.BestNode(), query, source)
+	if errors.Is(err, bot.ErrNoResults) {
+		_, err = e.UpdateInteractionResponse(ui.UpdateError("No results found for %s", query))
 		return err
 	}
-
-	var tracks []lavalink.Track
-	switch d := result.Data.(type) {
-	case lavalink.Exception:
-		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to find song", err))
+	if err != nil {
+		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to load `%s`", err, query))
 		return err
-	case lavalink.Empty:
-		_, err = e.UpdateInteractionResponse(ui.UpdateError("Failed to find song: No matches found."))
-		return err
-	case lavalink.Track:
-		tracks = append(tracks, d)
-	case lavalink.Search:
-		if len(d) == 0 {
-			_, err = e.UpdateInteractionResponse(ui.UpdateError("Failed to find song: No matches found."))
-			return err
-		}
-		tracks = d[:1]
-	case lavalink.Playlist:
-		tracks = d.Tracks
 	}
 
 	if err = c.Database.AddTracksToPlaylist(e.Ctx, int64(playlistID), tracks); err != nil {

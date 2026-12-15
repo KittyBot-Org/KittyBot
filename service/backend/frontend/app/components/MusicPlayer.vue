@@ -78,35 +78,15 @@ const tabs = [
   { label: "Search", value: "search", icon: "i-lucide-search" },
   { label: "Your library", value: "library", icon: "i-lucide-library" },
 ];
-const query = ref("");
-// The search source sticks between visits.
-const source = useCookie("player-search-source", { default: () => "ytsearch", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
-const sources = [
-  { label: "YouTube", value: "ytsearch" },
-  { label: "YouTube Music", value: "ytmsearch" },
-  { label: "SoundCloud", value: "scsearch" },
-  { label: "Spotify", value: "spsearch" },
-  { label: "Apple Music", value: "amsearch" },
-  { label: "Deezer", value: "dzsearch" },
-];
-const results = ref<SearchResult | null>(null);
-const searching = ref(false);
-const { run } = useApiAction();
-
-const isURL = computed(() => /^https?:\/\//i.test(query.value.trim()));
-
-async function search() {
-  const q = query.value.trim();
-  if (!q) {
-    return;
-  }
-  searching.value = true;
-  results.value = (await run(() => $fetch<SearchResult>(`/api/guilds/${guildID.value}/player/search`, { query: { q, source: source.value } }))) ?? null;
-  searching.value = false;
-}
+const { query, source, results, previous, kind, searching, isURL, search, open: openCollection, back } = useSongSearch();
 
 function play(tracks: Track[]) {
   return command("play", { encoded: tracks.map((item) => item.encoded).filter(Boolean) });
+}
+
+// playAll adds everything behind a link by that link, since a playlist can have more songs than fit in a request.
+function playAll(found: SearchResult) {
+  return found.url ? playQuery(found.url) : play(found.tracks);
 }
 
 function playQuery(value: string) {
@@ -173,6 +153,9 @@ function playlistMenu(tracks: Track[]) {
   ];
 }
 const addToPlaylistItems = computed(() => (track.value ? playlistMenu([track.value]) : []));
+
+const filtersOpen = ref(false);
+const hasFilters = computed(() => Object.values(player.value?.filters ?? {}).some(Boolean));
 
 // The playlist open in the editor; editingShared is set for one shared with the server, which opens read-only.
 const editing = ref<{ id: number; name: string } | null>(null);
@@ -340,6 +323,16 @@ async function removeLiked(id: number, title: string) {
                       <UButton icon="i-lucide-list-plus" color="neutral" variant="ghost" size="lg" aria-label="Add to playlist" :disabled="!track?.encoded || playlists.pending.value" />
                     </UTooltip>
                   </UDropdownMenu>
+                  <UTooltip text="Filters">
+                    <UButton
+                      icon="i-lucide-sliders-horizontal"
+                      :color="hasFilters ? 'primary' : 'neutral'"
+                      variant="ghost"
+                      size="lg"
+                      aria-label="Filters"
+                      @click="filtersOpen = true"
+                    />
+                  </UTooltip>
                   <div class="ml-auto flex min-w-40 items-center gap-2">
                     <UIcon :name="shownVolume === 0 ? 'i-lucide-volume-x' : 'i-lucide-volume-2'" class="size-5 shrink-0 text-muted" />
                     <USlider
@@ -367,39 +360,45 @@ async function removeLiked(id: number, title: string) {
             <UTabs v-model="tab" :items="tabs" variant="link" class="mb-4" />
 
             <div v-if="tab === 'search'" class="space-y-4">
-              <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="isURL ? playQuery(query.trim()) : search()">
-                <UInput v-model="query" icon="i-lucide-search" placeholder="Search for a song, or paste a link" class="flex-1" />
-                <USelect v-if="!isURL" v-model="source" :items="sources" class="sm:w-44" />
-                <UButton type="submit" :label="isURL ? 'Play' : 'Search'" :icon="isURL ? 'i-lucide-play' : undefined" :loading="searching || pending" :disabled="!query.trim() || (isURL && !canPlay)" />
+              <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="search()">
+                <UInput v-model="query" icon="i-lucide-search" placeholder="Search for songs, albums or artists, or paste a link" class="flex-1" />
+                <USelect v-if="!isURL" v-model="source" :items="searchSources" class="sm:w-44" />
+                <UButton type="submit" :label="isURL ? 'Show songs' : 'Search'" :loading="searching" :disabled="!query.trim()" />
               </form>
 
               <div v-if="results">
-                <div v-if="results.playlist" class="mb-3 flex items-center justify-between gap-2">
-                  <p class="font-medium">{{ results.playlist }} <span class="text-sm text-muted">({{ results.tracks.length }} songs)</span></p>
+                <SearchCollections v-model:kind="kind" :results="results" :loading="searching" @open="openCollection" />
+                <div v-if="results.playlist" class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <UButton v-if="previous" size="sm" color="neutral" variant="ghost" icon="i-lucide-arrow-left" aria-label="Back to the results" @click="back" />
+                    <p class="min-w-0 truncate font-medium">{{ results.playlist }} <span class="text-sm text-muted">({{ songCount(results.tracks.length) }})</span></p>
+                  </div>
                   <div class="flex gap-2">
                     <UDropdownMenu :items="playlistMenu(results.tracks)" @update:open="(open: boolean) => open && loadLibrary()">
                       <UButton size="sm" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Save to playlist" />
                     </UDropdownMenu>
-                    <UButton size="sm" icon="i-lucide-list-plus" label="Add all" :disabled="!canPlay || pending" @click="play(results.tracks)" />
+                    <UButton size="sm" icon="i-lucide-list-plus" label="Add all" :disabled="!canPlay || pending" @click="playAll(results)" />
                   </div>
                 </div>
-                <SelectionBar :selection="resultSelection">
-                  <UDropdownMenu :items="playlistMenu(resultSelection.tracks.value)" @update:open="(open: boolean) => open && loadLibrary()">
-                    <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Add to playlist" />
-                  </UDropdownMenu>
-                  <UButton size="xs" icon="i-lucide-plus" label="Add to queue" :disabled="!canPlay || pending" @click="queueSelected(resultSelection)" />
-                </SelectionBar>
-                <p v-if="!results.tracks.length" class="text-sm text-muted">No results.</p>
-                <ul class="space-y-1">
-                  <li v-for="(item, index) in results.tracks" :key="`${index}-${item.encoded}`">
-                    <TrackItem :track="item" selectable :selected="resultSelection.isSelected(index)" @select="resultSelection.toggle(index, $event)">
-                      <UDropdownMenu :items="playlistMenu([item])" @update:open="(open: boolean) => open && loadLibrary()">
-                        <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-list-plus" aria-label="Add to playlist" />
-                      </UDropdownMenu>
-                      <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="!canPlay || pending" @click="play([item])" />
-                    </TrackItem>
-                  </li>
-                </ul>
+                <template v-if="kind === 'song' || !results.collections?.length">
+                  <SelectionBar :selection="resultSelection">
+                    <UDropdownMenu :items="playlistMenu(resultSelection.tracks.value)" @update:open="(open: boolean) => open && loadLibrary()">
+                      <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Add to playlist" />
+                    </UDropdownMenu>
+                    <UButton size="xs" icon="i-lucide-plus" label="Add to queue" :disabled="!canPlay || pending" @click="queueSelected(resultSelection)" />
+                  </SelectionBar>
+                  <p v-if="!results.tracks.length" class="text-sm text-muted">No results.</p>
+                  <ul class="space-y-1">
+                    <li v-for="(item, index) in results.tracks" :key="`${index}-${item.encoded}`">
+                      <TrackItem :track="item" selectable :selected="resultSelection.isSelected(index)" @select="resultSelection.toggle(index, $event)">
+                        <UDropdownMenu :items="playlistMenu([item])" @update:open="(open: boolean) => open && loadLibrary()">
+                          <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-list-plus" aria-label="Add to playlist" />
+                        </UDropdownMenu>
+                        <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="!canPlay || pending" @click="play([item])" />
+                      </TrackItem>
+                    </li>
+                  </ul>
+                </template>
               </div>
             </div>
 
@@ -580,6 +579,7 @@ async function removeLiked(id: number, title: string) {
       </form>
     </template>
   </UModal>
+  <FilterEditor v-if="player" v-model:open="filtersOpen" :filters="player.filters ?? {}" :disabled="!inBotChannel || pending" @apply="(wanted) => command('filters', { filters: wanted })" />
   <PlaylistEditor
     v-model:open="editorOpen"
     :playlist="editing"

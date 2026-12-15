@@ -52,6 +52,7 @@ watch(
   () => {
     if (open.value && props.playlist) {
       confirmDelete.value = false;
+      clearSearch();
       songs.value = [];
       shareCode.value = "";
       sharedGuilds.value = [];
@@ -107,6 +108,26 @@ async function removeSelected() {
     songs.value = songs.value.filter((song) => !removed.has(song.id));
     emit("changed");
   }
+}
+
+// Songs are found and added here without playing them.
+const { query, source, results, previous, kind, searching, isURL, search, open: openCollection, back, clear: clearSearch } = useSongSearch();
+const resultSelection = useSelection(() => results.value?.tracks ?? []);
+
+async function addSongs(tracks: Track[]) {
+  const chosen = tracks.filter((track) => track.encoded);
+  if (!chosen.length) return;
+  const what = chosen.length === 1 ? chosen[0]!.title : `${chosen.length} songs`;
+  await run(async () => {
+    // The server takes 500 songs at a time, and links can have more.
+    for (let i = 0; i < chosen.length; i += 500) {
+      await $fetch(`${base.value}/tracks`, { method: "POST", body: { tracks: chosen.slice(i, i + 500) } });
+    }
+  }, `Added ${what}`);
+  resultSelection.clear();
+  // Load the list again either way: some songs may be in before a failure, and the new ones need their ids.
+  await load();
+  emit("changed");
 }
 
 function playSelected() {
@@ -204,6 +225,36 @@ async function takeOut() {
           </template>
         </div>
 
+        <div v-if="!shared" class="space-y-3 rounded-lg border border-default p-4">
+          <h3 class="flex items-center gap-2 font-medium"><UIcon name="i-lucide-list-plus" class="size-4" /> Add songs</h3>
+          <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="search()">
+            <UInput v-model="query" icon="i-lucide-search" placeholder="Search, or paste a link" class="flex-1" />
+            <USelect v-if="!isURL" v-model="source" :items="searchSources" class="sm:w-36" />
+            <UButton type="submit" color="neutral" variant="subtle" :label="isURL ? 'Show songs' : 'Search'" :loading="searching" :disabled="!query.trim()" />
+          </form>
+          <div v-if="results">
+            <SearchCollections v-model:kind="kind" :results="results" :loading="searching" class="max-h-80 overflow-y-auto" @open="openCollection" />
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <UButton v-if="previous" size="xs" color="neutral" variant="ghost" icon="i-lucide-arrow-left" aria-label="Back to the results" @click="back" />
+              <p class="min-w-0 flex-1 truncate text-sm text-muted">{{ results.playlist || "Results" }} · {{ results.tracks.length }} {{ results.tracks.length === 1 ? "song" : "songs" }}</p>
+              <div class="flex shrink-0 gap-1">
+                <UButton v-if="results.playlist" size="xs" icon="i-lucide-plus" label="Add all" :disabled="pending" @click="addSongs(results.tracks)" />
+                <UButton size="xs" color="neutral" variant="ghost" label="Close" @click="clearSearch" />
+              </div>
+            </div>
+            <SelectionBar v-if="kind === 'song' || !results.collections?.length" :selection="resultSelection">
+              <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="pending" @click="addSongs(resultSelection.tracks.value)" />
+            </SelectionBar>
+            <ul v-if="kind === 'song' || !results.collections?.length" class="max-h-72 space-y-1 overflow-y-auto pr-1">
+              <li v-for="(item, index) in results.tracks" :key="`${index}-${item.encoded}`">
+                <TrackItem :track="item" selectable :selected="resultSelection.isSelected(index)" @select="resultSelection.toggle(index, $event)">
+                  <UButton size="xs" icon="i-lucide-plus" :aria-label="`Add ${item.title}`" :disabled="pending" @click="addSongs([item])" />
+                </TrackItem>
+              </li>
+            </ul>
+          </div>
+        </div>
+
         <div v-if="!shared" class="space-y-4 rounded-lg border border-default p-4">
           <h3 class="flex items-center gap-2 font-medium"><UIcon name="i-lucide-share-2" class="size-4" /> Sharing</h3>
           <div class="space-y-2">
@@ -237,7 +288,7 @@ async function takeOut() {
         <div v-if="loading" class="space-y-2">
           <USkeleton v-for="i in 5" :key="i" class="h-12" />
         </div>
-        <p v-else-if="!songs.length" class="text-sm text-muted">No songs yet.<template v-if="!shared"> Add them from the player, the queue or search with the playlist button.</template></p>
+        <p v-else-if="!songs.length" class="text-sm text-muted">No songs yet.<template v-if="!shared"> Add some above, or with the playlist button on songs in the player.</template></p>
         <SelectionBar :selection="selection">
           <UButton size="xs" icon="i-lucide-play" label="Play" :disabled="!canPlay" @click="playSelected" />
           <UButton v-if="!shared" size="xs" color="error" variant="subtle" icon="i-lucide-trash-2" label="Remove" :disabled="pending" @click="removeSelected" />

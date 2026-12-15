@@ -48,6 +48,9 @@ type Server struct {
 	logins *ttlCache[string, login]
 	// stats caches the numbers the home page shows, which take a walk over every guild.
 	stats *ttlCache[string, stats]
+	// status caches how everything is doing for the status page, shortly, since it is about right now.
+	status  *ttlCache[string, serviceStatus]
+	started time.Time
 	// commands caches the bot's application commands.
 	commands *ttlCache[string, []discord.ApplicationCommand]
 	// application caches the bot's application, which says whether it has the Server Members intent.
@@ -123,6 +126,8 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 		users:         newTTLCache[snowflake.ID, discord.User](10 * time.Minute),
 		logins:        newTTLCache[string, login](time.Minute),
 		stats:         newTTLCache[string, stats](time.Minute),
+		status:        newTTLCache[string, serviceStatus](5 * time.Second),
+		started:       time.Now(),
 		commands:      newTTLCache[string, []discord.ApplicationCommand](10 * time.Minute),
 		application:   newTTLCache[string, discord.Application](10 * time.Minute),
 	}, nil

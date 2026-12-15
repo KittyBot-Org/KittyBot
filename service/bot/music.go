@@ -27,7 +27,7 @@ import (
 
 var (
 	urlPattern    = regexp.MustCompile("^https?://[-a-zA-Z0-9+&@#/%?=~_|!:,.;]*[-a-zA-Z0-9+&@#/%=~_|]?")
-	searchPattern = regexp.MustCompile(`^(.{2})(search|isrc):(.+)`)
+	searchPattern = regexp.MustCompile(`^(.{2,3})(search|isrc):(.+)`)
 	// savedQueryTypes are the prefixes of queries that play a saved song or playlist by id, like "playlist:12".
 	// The play autocomplete offers them.
 	savedQueryTypes = []string{"liked_track", "playlist", "play_history"}

@@ -1,10 +1,12 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -12,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/topi314/tint"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
@@ -80,32 +83,33 @@ func (c *commands) handleTracks(e *handler.CommandEvent, channelID snowflake.ID,
 	return err
 }
 
-func (c *commands) OnPlayerPlayAutocomplete(e *handler.AutocompleteEvent) error {
-	query := e.Data.String("query")
+const (
+	// savedSuggestions is how many of the user's own songs and playlists show next to what a search finds.
+	savedSuggestions = 6
+	// suggestionsTimeout is how long the suggestions wait for a search. Discord drops answers after three seconds.
+	suggestionsTimeout = 1800 * time.Millisecond
+	// minSuggestionQuery is how much is typed before searching for it.
+	minSuggestionQuery = 3
+)
 
-	limit := 24
-	if strings.TrimSpace(query) == "" {
-		limit = 25
-	}
+// OnPlayerPlayAutocomplete suggests the user's liked songs, playlists and history, and once they typed something,
+// songs, albums, artists and playlists on the chosen source.
+func (c *commands) OnPlayerPlayAutocomplete(e *handler.AutocompleteEvent) error {
+	query := strings.TrimSpace(e.Data.String("query"))
+	source := e.Data.String("source")
+
+	found := make(chan []discord.AutocompleteChoice, 1)
+	go func() { found <- c.searchSuggestions(e.Ctx, query, source) }()
 
 	tracks, err := c.Database.SearchPlay(e.Ctx, dbsqlc.SearchPlayParams{
 		UserID:      int64(e.User().ID),
 		Query:       query,
-		ResultLimit: int32(limit),
+		ResultLimit: 25,
 	})
 	if err != nil {
 		slog.Error("error searching play", tint.Err(err))
-		return e.AutocompleteResult(nil)
 	}
-
-	choices := make([]discord.AutocompleteChoice, 0, 25)
-	if limit == 24 {
-		choices = append(choices, discord.AutocompleteChoiceString{
-			Name:  ui.Trim(fmt.Sprintf("🔎 %s", query), 100),
-			Value: query,
-		})
-	}
-
+	saved := make([]discord.AutocompleteChoice, 0, len(tracks))
 	for _, track := range tracks {
 		var prefix string
 		switch track.Type {
@@ -117,13 +121,78 @@ func (c *commands) OnPlayerPlayAutocomplete(e *handler.AutocompleteEvent) error 
 			prefix = "📜 "
 		}
 
-		choices = append(choices, discord.AutocompleteChoiceString{
+		saved = append(saved, discord.AutocompleteChoiceString{
 			Name:  ui.Trim(prefix+playName(track.Name), 100),
 			Value: fmt.Sprintf("%s:%d", track.Type, track.ID),
 		})
 	}
+	return e.AutocompleteResult(playChoices(query, saved, <-found))
+}
 
-	return e.AutocompleteResult(choices)
+// playChoices puts the typed query first, then a few saved songs, then what the search found. What is left of
+// Discord's 25 choices goes to more saved songs.
+func playChoices(query string, saved []discord.AutocompleteChoice, found []discord.AutocompleteChoice) []discord.AutocompleteChoice {
+	choices := make([]discord.AutocompleteChoice, 0, 25)
+	if query != "" && len([]rune(query)) <= 100 {
+		choices = append(choices, discord.AutocompleteChoiceString{
+			Name:  ui.Trim(fmt.Sprintf("🔎 %s", query), 100),
+			Value: query,
+		})
+	}
+	first := min(len(saved), max(savedSuggestions, 25-len(choices)-len(found)))
+	choices = append(choices, saved[:first]...)
+	choices = append(choices, found...)
+	return choices[:min(len(choices), 25)]
+}
+
+// searchSuggestions are the songs, albums, artists and playlists a search for query finds. It finds nothing rather than
+// failing or taking too long.
+func (c *commands) searchSuggestions(ctx context.Context, query string, source string) []discord.AutocompleteChoice {
+	node := c.Lavalink.BestNode()
+	if node == nil || len([]rune(query)) < minSuggestionQuery {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, suggestionsTimeout)
+	defer cancel()
+	tracks, collections, err := bot.SearchCollections(ctx, node, query, source)
+	if err != nil {
+		slog.DebugContext(ctx, "failed to search for suggestions", slog.String("query", query), tint.Err(err))
+		return nil
+	}
+	return foundChoices(tracks, collections)
+}
+
+// foundChoices lists some songs, albums, artists and playlists, whose values are their links.
+func foundChoices(tracks []lavalink.Track, collections []botwire.Collection) []discord.AutocompleteChoice {
+	var choices []discord.AutocompleteChoice
+	add := func(icon string, name string, author string, url string) bool {
+		// Discord refuses the whole list for one value over 100 characters.
+		if url == "" || len([]rune(url)) > 100 {
+			return false
+		}
+		if author != "" {
+			name += " - " + author
+		}
+		choices = append(choices, discord.AutocompleteChoiceString{Name: ui.Trim(icon+" "+name, 100), Value: url})
+		return true
+	}
+	songs := 0
+	for _, track := range tracks {
+		if songs == 7 {
+			break
+		}
+		if track.Info.URI != nil && add("🎵", track.Info.Title, track.Info.Author, *track.Info.URI) {
+			songs++
+		}
+	}
+	icons := map[string]string{"album": "💿", "artist": "🎤", "playlist": "📃"}
+	limits := map[string]int{"album": 4, "artist": 3, "playlist": 4}
+	for _, collection := range collections {
+		if limits[collection.Type] > 0 && add(icons[collection.Type], collection.Name, collection.Author, collection.URL) {
+			limits[collection.Type]--
+		}
+	}
+	return choices
 }
 
 func playName(value any) string {
