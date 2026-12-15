@@ -81,12 +81,16 @@ func New(b *bot.Bot) handler.Router {
 	// The approve and deny buttons of a proposal, which non-DJs make while DJ mode applies.
 	router.Component("/dj/proposal/{id}/{decision}", cmds.OnProposalDecision)
 	router.Component("/dj/unmute/{user}", cmds.OnUnmute)
+	// Saving the filters changes nothing about the music, so DJ mode doesn't matter.
+	router.Component("/filter/save", cmds.OnFilterSave)
+	router.Modal("/filter/save", cmds.OnFilterSaveModal)
 	router.Route("/filter", func(r handler.Router) {
 		r.Use(cmds.OnHasPlayer)
 		r.Use(cmds.OnDJMode)
 		r.SlashCommand("/editor", cmds.OnFilterEditor)
 		r.Component("/edit/{edit}", cmds.OnFilterEdit)
 		r.Component("/preset", cmds.OnFilterEdit)
+		r.Component("/saved", cmds.OnFilterEdit)
 		r.SlashCommand("/bass-boost", cmds.OnPlayerBassBoost)
 		r.SlashCommand("/equalizer", cmds.OnFilterEqualizer)
 		r.SlashCommand("/karaoke", cmds.OnFilterKaraoke)

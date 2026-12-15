@@ -174,7 +174,13 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	snapshot.Paused = player.Paused
 	snapshot.Volume = player.Volume
 	snapshot.Filters = filters.Clean(player.Filters)
-	snapshot.Position = player.Position().Milliseconds()
+	position, speed, next := b.songProgress(player)
+	snapshot.Position = position.Milliseconds()
+	snapshot.Speed = speed
+	if next > 0 && !player.Paused {
+		// Whoever watches counts on at the old speed until they hear of the new one.
+		time.AfterFunc(time.Duration(next)*time.Millisecond, func() { b.PlayerChanged(guildID) })
+	}
 	if voiceState, ok := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID); ok {
 		snapshot.VoiceChannelID = voiceState.ChannelID
 	}
@@ -526,12 +532,15 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 		return "Stopped the player", nil
 
 	case botwire.ActionNext:
-		track, err := lavaqueue.QueueNextTrack(ctx, player.Node, guildID, 1)
+		track, err := SkipTrack(ctx, player)
 		if IsNotFound(err) {
 			return "", playerError(botwire.ErrorNotFound, "No more songs in queue")
 		}
 		if err != nil {
 			return "", err
+		}
+		if track == nil {
+			return "Skipped the last song, the queue is empty", nil
 		}
 		return "Playing " + track.Info.Title, nil
 
@@ -553,7 +562,7 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 		if !player.Track.Info.IsStream {
 			position = min(position, player.Track.Info.Length)
 		}
-		if err = player.Update(ctx, disgolink.WithPosition(position)); err != nil {
+		if err = b.Seek(ctx, player, position); err != nil {
 			return "", err
 		}
 		return "", nil
@@ -627,7 +636,7 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 			return "", playerError(botwire.ErrorBadRequest, "Tell me which filters to set")
 		}
 		wanted := filters.Clean(*command.Filters)
-		if err = player.Update(ctx, disgolink.WithFilters(wanted)); err != nil {
+		if err = b.SetFilters(ctx, player, wanted); err != nil {
 			return "", err
 		}
 		if name := filters.Name(wanted); name != "" {

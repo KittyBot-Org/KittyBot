@@ -5,7 +5,6 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/lavaqueue-plugin"
 
@@ -26,7 +25,7 @@ func (c *commands) seekBy(e *handler.CommandEvent, delta lavalink.Duration) erro
 	if player.Track == nil {
 		return e.CreateMessage(ui.CreateError("There is no song playing right now."))
 	}
-	newPos := player.Position() + delta
+	newPos := c.SongPosition(player) + delta
 	if newPos < 0 {
 		newPos = 0
 	}
@@ -37,14 +36,14 @@ func (c *commands) seekBy(e *handler.CommandEvent, delta lavalink.Duration) erro
 		}
 		if track == nil {
 			// The queue is empty, so let the current song run out instead.
-			if err = player.Update(e.Ctx, disgolink.WithPosition(player.Track.Info.Length)); err != nil {
+			if err = c.Seek(e.Ctx, player, player.Track.Info.Length); err != nil {
 				return e.CreateMessage(ui.CreateErr("Failed to seek", err))
 			}
 			return e.CreateMessage(ui.Create(ui.Icon(ui.IconNext) + " Skipped to the end of the song."))
 		}
 		return e.CreateMessage(ui.CreatePlayer(playing(*track)))
 	}
-	if err := player.Update(e.Ctx, disgolink.WithPosition(newPos)); err != nil {
+	if err := c.Seek(e.Ctx, player, newPos); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to seek", err))
 	}
 	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconSeek)+" Seeked to %s.", ui.FormatDuration(newPos)), Paused: player.Paused}))
@@ -110,21 +109,28 @@ func (c *commands) OnFilterVibrato(data discord.SlashCommandInteractionData, e *
 func (c *commands) OnFilterRotation(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	filters := player.Filters
-	filters.Rotation = &lavalink.Rotation{RotationHz: data.Int("hertz")}
+	filters.Rotation = &lavalink.Rotation{RotationHz: data.Float("hertz")}
 	return c.applyFilters(e, filters, "rotation")
 }
 
 func (c *commands) OnFilterDistortion(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	filters := player.Filters
+	// A scale is 1 when it isn't given. 0 would silence the music.
+	scaleOption := func(name string) float64 {
+		if scale, ok := data.OptFloat(name); ok {
+			return scale
+		}
+		return 1
+	}
 	sinOffset, _ := data.OptFloat("sin-offset")
-	sinScale, _ := data.OptFloat("sin-scale")
+	sinScale := scaleOption("sin-scale")
 	cosOffset, _ := data.OptFloat("cos-offset")
-	cosScale, _ := data.OptFloat("cos-scale")
+	cosScale := scaleOption("cos-scale")
 	tanOffset, _ := data.OptFloat("tan-offset")
-	tanScale, _ := data.OptFloat("tan-scale")
+	tanScale := scaleOption("tan-scale")
 	offset, _ := data.OptFloat("offset")
-	scale, _ := data.OptFloat("scale")
+	scale := scaleOption("scale")
 	filters.Distortion = &lavalink.Distortion{
 		SinOffset: float32(sinOffset),
 		SinScale:  float32(sinScale),
@@ -163,7 +169,7 @@ func (c *commands) OnFilterClear(_ discord.SlashCommandInteractionData, e *handl
 
 func (c *commands) applyFilters(e *handler.CommandEvent, filters lavalink.Filters, name string) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	if err := player.Update(e.Ctx, disgolink.WithFilters(filters)); err != nil {
+	if err := c.SetFilters(e.Ctx, player, filters); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to set the filter", err))
 	}
 	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconFilter)+" Set the %s filter.", name), Paused: player.Paused}))

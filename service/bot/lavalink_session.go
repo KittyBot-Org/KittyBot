@@ -83,7 +83,9 @@ func (b *Bot) recreateLavalinkPlayers(ctx context.Context, node *disgolink.Node,
 			disgolink.WithFilters(player.Filters),
 		}
 		if player.Track != nil {
-			opts = append(opts, disgolink.WithTrack(*player.Track), disgolink.WithPosition(player.Position()))
+			position := b.SongPosition(player)
+			b.playheads.startAt(player.GuildID, position)
+			opts = append(opts, disgolink.WithTrack(*player.Track), disgolink.WithPosition(position))
 		}
 		if err := player.Update(ctx, opts...); err != nil {
 			// Forget the voice connection, so the next play joins voice again instead of playing into nothing.

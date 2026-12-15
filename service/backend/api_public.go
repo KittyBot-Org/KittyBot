@@ -112,7 +112,7 @@ func (s *Server) handleShards(w http.ResponseWriter, r *http.Request) {
 	shards, err := botwire.Request[[]gatewaywire.ShardStatus](r.Context(), s.NATS, gatewaywire.SubjectShards, nil)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to load shard status", tint.Err(err))
-		writeError(w, http.StatusBadGateway, "Failed to load shards")
+		writeError(w, http.StatusInternalServerError, "Failed to load shards")
 		return
 	}
 	writeJSON(w, http.StatusOK, newShards(shards, s.shardGuilds))
@@ -188,7 +188,7 @@ func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to get commands", tint.Err(err))
-		writeError(w, http.StatusBadGateway, "Failed to load the commands")
+		writeError(w, http.StatusInternalServerError, "Failed to load the commands")
 		return
 	}
 

@@ -65,6 +65,8 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 		b.PlayerChanged(e.GuildID)
 
 	case *disgolink.PlayerTrackStartEvent:
+		// The state is still the last song's.
+		b.moved(e.Player, b.playheads.started(e.GuildID))
 		b.PlayerChanged(e.GuildID)
 
 	case *disgolink.PlayerTrackEndEvent:

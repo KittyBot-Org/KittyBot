@@ -128,6 +128,7 @@ type Bot struct {
 	// recovering are the guilds where the bot rejoins voice right now, see recoverVoice.
 	recovering    sync.Map
 	recoveryDelay time.Duration
+	playheads     playheads
 	// alone pauses the music while the bot is alone in a voice channel and leaves after a while.
 	alone aloneWatcher
 

@@ -23,6 +23,10 @@ type fakeQueue struct {
 	tracks []lavalink.Track
 	// voices are the voice connections the players got.
 	voices []lavalink.VoiceState
+	// seeks are the positions the players were moved to.
+	seeks []lavalink.Duration
+	// ended counts how often the playing track was ended.
+	ended int
 }
 
 func (f *fakeQueue) encoded() []string {
@@ -42,6 +46,8 @@ func newFakeQueue(t *testing.T, encoded ...string) (*fakeQueue, *disgolink.Node)
 		f.tracks = append(f.tracks, lavalink.Track{Encoded: track, UserData: lavalink.RawData(`{"requester":"7"}`)})
 	}
 	const queue = "/v4/sessions/session/players/1/queue"
+	// filters are the player's, which it keeps until they are changed.
+	filters := "{}"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+queue, func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
@@ -60,6 +66,17 @@ func newFakeQueue(t *testing.T, encoded ...string) (*fakeQueue, *disgolink.Node)
 		f.tracks = body.Tracks
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST "+queue+"/next", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if len(f.tracks) == 0 {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"status":404,"message":"No next track found"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(f.tracks[0])
+		f.tracks = f.tracks[1:]
+	})
 	mux.HandleFunc("DELETE "+queue+"/{index}", func(_ http.ResponseWriter, r *http.Request) {
 		index, _ := strconv.Atoi(r.PathValue("index"))
 		f.mu.Lock()
@@ -71,13 +88,26 @@ func newFakeQueue(t *testing.T, encoded ...string) (*fakeQueue, *disgolink.Node)
 	})
 	mux.HandleFunc("PATCH /v4/sessions/session/players/1", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Voice lavalink.VoiceState `json:"voice"`
+			Voice    lavalink.VoiceState        `json:"voice"`
+			Track    map[string]json.RawMessage `json:"track"`
+			Paused   *bool                      `json:"paused"`
+			Filters  json.RawMessage            `json:"filters"`
+			Position *lavalink.Duration         `json:"position"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if string(body.Track["encoded"]) == "null" && body.Paused != nil && !*body.Paused {
+			f.ended++
+		}
 		f.voices = append(f.voices, body.Voice)
-		_, _ = w.Write([]byte(`{"guildId":"1"}`))
+		if body.Position != nil {
+			f.seeks = append(f.seeks, *body.Position)
+		}
+		if body.Filters != nil {
+			filters = string(body.Filters)
+		}
+		_, _ = w.Write([]byte(`{"guildId":"1","filters":` + filters + `}`))
 	})
 	mux.HandleFunc("/v4/websocket", func(w http.ResponseWriter, r *http.Request) {
 		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
@@ -158,5 +188,23 @@ func TestShuffleQueue(t *testing.T) {
 	}
 	if Requester(f.tracks[0]) != 7 {
 		t.Error("shuffling lost who requested the songs")
+	}
+}
+
+func TestSkipTrack(t *testing.T) {
+	queue, node := newFakeQueue(t, "next")
+	player := node.Client.PlayerOnNode(node, 1)
+	player.Track = &lavalink.Track{Encoded: "playing"}
+
+	track, err := SkipTrack(t.Context(), player)
+	if err != nil || track == nil || track.Encoded != "next" || queue.ended != 0 {
+		t.Fatalf("with a queue: track = %v, err = %v, ended = %d", track, err, queue.ended)
+	}
+	track, err = SkipTrack(t.Context(), player)
+	if err != nil || track != nil || queue.ended != 1 || player.Track != nil {
+		t.Fatalf("last song: track = %v, err = %v, ended = %d, playing = %v", track, err, queue.ended, player.Track)
+	}
+	if _, err = SkipTrack(t.Context(), player); !IsNotFound(err) || queue.ended != 1 {
+		t.Fatalf("nothing playing: err = %v, ended = %d", err, queue.ended)
 	}
 }

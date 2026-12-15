@@ -164,7 +164,7 @@ var filterPresets = map[string]map[string][]numberPreset{
 		"depth":     {{0.25, ""}, {0.5, "default"}, {0.75, ""}, {1, "strongest"}},
 	},
 	"rotation": {
-		"hertz": {{1, "slow"}, {2, ""}, {5, "fast"}},
+		"hertz": {{0.2, "8D audio"}, {0.5, ""}, {1, ""}, {5, "fast"}, {20, "fastest"}},
 	},
 	"distortion": {
 		"sin-offset": {{0, "default"}, {0.5, ""}, {1, ""}},

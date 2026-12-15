@@ -292,7 +292,7 @@ func (s *Server) requireLogin(h func(w http.ResponseWriter, r *http.Request, cur
 		}
 		if err != nil {
 			slog.ErrorContext(r.Context(), "failed to load login from discord", tint.Err(err))
-			writeError(w, http.StatusBadGateway, "Discord didn't answer, please try again")
+			writeError(w, http.StatusInternalServerError, "Discord didn't answer, please try again")
 			return
 		}
 		h(w, r, current, info)

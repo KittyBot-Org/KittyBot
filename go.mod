@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/disgoorg/disgo v0.20.1-0.20261203013804-666ea7728d59
-	github.com/disgoorg/disgolink/v4 v4.0.0-20261203013156-5ea33906cdbf
+	github.com/disgoorg/disgolink/v4 v4.0.0-20261215234851-9088f1afe71a
 	github.com/disgoorg/json v1.2.0
 	github.com/disgoorg/lavaqueue-plugin v0.0.0-20261203015210-b4996c1d0346
 	github.com/disgoorg/lavasearch-plugin v1.0.1-0.20260312193506-3747cde18669

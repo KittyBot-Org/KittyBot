@@ -278,7 +278,7 @@ var filterCommand = discord.SlashCommandCreate{
 			discord.ApplicationCommandOptionFloat{Name: "depth", Description: "Depth", Required: true, Autocomplete: true},
 		}},
 		discord.ApplicationCommandOptionSubCommand{Name: "rotation", Description: "Rotates sound between stereo channels", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionInt{Name: "hertz", Description: "Rotation speed in hertz", Required: true, Autocomplete: true},
+			discord.ApplicationCommandOptionFloat{Name: "hertz", Description: "Rotations per second, 0.2 sounds like 8D audio", Required: true, Autocomplete: true},
 		}},
 		discord.ApplicationCommandOptionSubCommand{Name: "distortion", Description: "Distortion effect", Options: []discord.ApplicationCommandOption{
 			discord.ApplicationCommandOptionFloat{Name: "sin-offset", Description: "Sin offset", Autocomplete: true},
@@ -320,7 +320,7 @@ func (c *commands) OnPlayerStatus(_ discord.SlashCommandInteractionData, e *hand
 
 	if !track.Info.IsStream && track.Info.Length > 0 {
 		bar := [10]string{"▬", "▬", "▬", "▬", "▬", "▬", "▬", "▬", "▬", "▬"}
-		t1 := player.Position()
+		t1 := c.SongPosition(player)
 		t2 := track.Info.Length
 		p := min(max(int(float64(t1)/float64(t2)*10), 0), len(bar)-1)
 		bar[p] = ui.Icon(ui.IconKnob)
@@ -370,9 +370,12 @@ func (c *commands) OnPlayerStop(_ discord.SlashCommandInteractionData, e *handle
 	return e.CreateMessage(ui.Create(ui.Icon(ui.IconStop) + " Stopped the player."))
 }
 
+// skippedLast answers skipping a song with nothing queued after it.
+var skippedLast = ui.Icon(ui.IconNext) + " Skipped the last song, the queue is empty."
+
 func (c *commands) OnPlayerNext(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	track, err := lavaqueue.QueueNextTrack(e.Ctx, player.Node, *e.GuildID(), 1)
+	track, err := bot.SkipTrack(e.Ctx, player)
 	if err != nil {
 		if bot.IsNotFound(err) {
 			return e.CreateMessage(ui.CreateError("No more songs in queue"))
@@ -380,6 +383,9 @@ func (c *commands) OnPlayerNext(_ discord.SlashCommandInteractionData, e *handle
 		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 	}
 
+	if track == nil {
+		return e.CreateMessage(ui.Create(skippedLast))
+	}
 	return e.CreateMessage(ui.CreatePlayer(playing(*track)))
 }
 
@@ -413,7 +419,7 @@ func (c *commands) OnPlayerBassBoost(data discord.SlashCommandInteractionData, e
 	filters := player.Filters
 	filters.Equalizer = bassBoostLevels[level]
 
-	if err := player.Update(e.Ctx, disgolink.WithFilters(filters)); err != nil {
+	if err := c.SetFilters(e.Ctx, player, filters); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to set bass boost", err))
 	}
 	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconVolume)+" Set bass boost to %s.", level), Paused: player.Paused}))
@@ -432,7 +438,7 @@ func seekPosition(data discord.SlashCommandInteractionData) lavalink.Duration {
 func (c *commands) OnPlayerSeek(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	newPos := seekPosition(data)
-	if err := player.Update(e.Ctx, disgolink.WithPosition(newPos)); err != nil {
+	if err := c.Seek(e.Ctx, player, newPos); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to seek", err))
 	}
 	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconSeek)+" Seeked to %s.", ui.FormatDuration(newPos)), Paused: player.Paused}))
@@ -440,7 +446,7 @@ func (c *commands) OnPlayerSeek(data discord.SlashCommandInteractionData, e *han
 
 func (c *commands) OnPlayerNextButton(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	track, err := lavaqueue.QueueNextTrack(e.Ctx, player.Node, *e.GuildID(), 1)
+	track, err := bot.SkipTrack(e.Ctx, player)
 	if err != nil {
 		if bot.IsNotFound(err) {
 			return e.CreateMessage(ui.CreateError("No more songs in queue"))
@@ -448,6 +454,9 @@ func (c *commands) OnPlayerNextButton(e *handler.ComponentEvent) error {
 		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 	}
 
+	if track == nil {
+		return e.UpdateMessage(ui.Update(skippedLast))
+	}
 	return e.UpdateMessage(ui.UpdatePlayer(playing(*track)))
 }
 

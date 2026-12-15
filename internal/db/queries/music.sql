@@ -129,6 +129,12 @@ WHERE histories.user_id = $1
                            ORDER BY recent.played_at DESC
                            LIMIT 10);
 
+-- name: ListPlayHistory :many
+SELECT id, user_id, played_at, track
+FROM play_histories
+WHERE user_id = $1
+ORDER BY played_at DESC, id DESC;
+
 -- name: GetPlayHistoryTrack :one
 SELECT id, user_id, played_at, track
 FROM play_histories

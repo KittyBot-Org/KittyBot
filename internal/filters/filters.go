@@ -24,12 +24,24 @@ type Preset struct {
 // MaxBass is the strongest bass level, see Bass.
 const MaxBass = 4
 
+// Lavalink has no upper limits for these, but past them there is nothing left to listen to.
+const (
+	// MinScale and MaxScale limit the speed, pitch and rate, where 1 is normal.
+	MinScale = 0.2
+	MaxScale = 5
+	// MaxRotation is the fastest rotation per second, in either direction.
+	MaxRotation = 20
+	// MaxDistortion limits the distortion's scales and offsets, in either direction.
+	MaxDistortion = 10
+)
+
 // Presets are the presets the editors offer.
 var Presets = []Preset{
 	{ID: "bass", Name: "Bass boost", Emoji: "🔊", Filters: lavalink.Filters{Equalizer: Bass(2)}},
 	{ID: "strong-bass", Name: "Strong bass", Emoji: "💥", Filters: lavalink.Filters{Equalizer: Bass(MaxBass)}},
 	{ID: "nightcore", Name: "Nightcore", Emoji: "🌙", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 1.2, Pitch: 1.2, Rate: 1}}},
 	{ID: "vaporwave", Name: "Vaporwave", Emoji: "🌴", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 0.85, Pitch: 0.8, Rate: 1}}},
+	{ID: "8d", Name: "8D audio", Emoji: "🎧", Filters: lavalink.Filters{Rotation: defaultRotation()}},
 	{ID: "karaoke", Name: "Karaoke", Emoji: "🎤", Filters: lavalink.Filters{Karaoke: defaultKaraoke()}},
 	{ID: "soft", Name: "Soft", Emoji: "☁️", Filters: lavalink.Filters{LowPass: defaultLowPass()}},
 }
@@ -40,7 +52,7 @@ func defaultKaraoke() *lavalink.Karaoke {
 
 func defaultTremolo() *lavalink.Tremolo   { return &lavalink.Tremolo{Frequency: 4, Depth: 0.5} }
 func defaultVibrato() *lavalink.Vibrato   { return &lavalink.Vibrato{Frequency: 4, Depth: 0.5} }
-func defaultRotation() *lavalink.Rotation { return &lavalink.Rotation{RotationHz: 1} }
+func defaultRotation() *lavalink.Rotation { return &lavalink.Rotation{RotationHz: 0.2} }
 func defaultLowPass() *lavalink.LowPass   { return &lavalink.LowPass{Smoothing: 20} }
 
 // Bass is the equalizer for a bass level from 0, which is none, to MaxBass.
@@ -112,7 +124,7 @@ func Parse(data []byte) (lavalink.Filters, error) {
 
 // Clean keeps the filters within what Lavalink takes and what is bearable to listen to, and drops those that do nothing.
 func Clean(filters lavalink.Filters) lavalink.Filters {
-	clean := lavalink.Filters{Distortion: filters.Distortion, ChannelMix: filters.ChannelMix}
+	var clean lavalink.Filters
 	if filters.Equalizer != nil && !sameEqualizer(filters.Equalizer, nil) {
 		equalizer := *filters.Equalizer
 		for band := range equalizer {
@@ -133,7 +145,26 @@ func Clean(filters lavalink.Filters) lavalink.Filters {
 		clean.Vibrato = &lavalink.Vibrato{Frequency: clamp(v.Frequency, 0.1, 14), Depth: clamp(v.Depth, 0.01, 1)}
 	}
 	if r := filters.Rotation; r != nil && r.RotationHz != 0 {
-		clean.Rotation = &lavalink.Rotation{RotationHz: min(max(r.RotationHz, -5), 5)}
+		clean.Rotation = &lavalink.Rotation{RotationHz: clamp(r.RotationHz, -MaxRotation, MaxRotation)}
+	}
+	// With scales of 1 and no offsets Lavalink turns the distortion off.
+	if d := filters.Distortion; d != nil && *d != (lavalink.Distortion{SinScale: 1, CosScale: 1, TanScale: 1, Scale: 1}) {
+		distortion := *d
+		for _, value := range []*float32{
+			&distortion.SinOffset, &distortion.SinScale, &distortion.CosOffset, &distortion.CosScale,
+			&distortion.TanOffset, &distortion.TanScale, &distortion.Offset, &distortion.Scale,
+		} {
+			*value = clamp(*value, -MaxDistortion, MaxDistortion)
+		}
+		clean.Distortion = &distortion
+	}
+	if m := filters.ChannelMix; m != nil && *m != (lavalink.ChannelMix{LeftToLeft: 1, RightToRight: 1}) {
+		clean.ChannelMix = &lavalink.ChannelMix{
+			LeftToLeft:   clamp(m.LeftToLeft, 0, 1),
+			LeftToRight:  clamp(m.LeftToRight, 0, 1),
+			RightToLeft:  clamp(m.RightToLeft, 0, 1),
+			RightToRight: clamp(m.RightToRight, 0, 1),
+		}
 	}
 	if k := filters.Karaoke; k != nil && (k.Level != 0 || k.MonoLevel != 0) {
 		clean.Karaoke = &lavalink.Karaoke{
@@ -159,7 +190,14 @@ func clampScale(value float64) float64 {
 	if value == 0 {
 		return 1
 	}
-	return clamp(math.Round(value*100)/100, 0.5, 2)
+	return clamp(math.Round(value*100)/100, MinScale, MaxScale)
+}
+
+// Same is whether two sets of filters sound the same.
+func Same(a lavalink.Filters, b lavalink.Filters) bool {
+	x, errX := json.Marshal(Clean(a))
+	y, errY := json.Marshal(Clean(b))
+	return errX == nil && errY == nil && string(x) == string(y)
 }
 
 // PresetOf is the preset the filters are, nil when they are something else.
@@ -202,6 +240,9 @@ func Describe(filters lavalink.Filters) string {
 			parts = append(parts, "a custom equalizer")
 		}
 	}
+	if r := filters.Rotation; r != nil {
+		parts = append(parts, fmt.Sprintf("rotation %g/s", r.RotationHz))
+	}
 	for _, filter := range []struct {
 		on   bool
 		name string
@@ -209,7 +250,6 @@ func Describe(filters lavalink.Filters) string {
 		{filters.Karaoke != nil, "karaoke"},
 		{filters.Tremolo != nil, "tremolo"},
 		{filters.Vibrato != nil, "vibrato"},
-		{filters.Rotation != nil, "rotation"},
 		{filters.LowPass != nil, "low pass"},
 		{filters.Distortion != nil, "distortion"},
 		{filters.ChannelMix != nil, "channel mix"},

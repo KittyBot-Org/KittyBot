@@ -1,42 +1,113 @@
 package commands
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"strconv"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/disgolink/v4/lavalink"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/topi314/tint"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
+	"github.com/kittybot-org/kittybot/internal/db"
 	"github.com/kittybot-org/kittybot/internal/filters"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
-// The filter editor is one message: a menu of presets, and buttons that change one thing. Like the lists it keeps no
-// state, each click starts from the filters the player has.
+// The filter editor is one message: menus of presets, and buttons that change one thing. Like the lists it keeps no
+// state, each click starts from the filters the player has. The saved presets are those of whoever clicked last.
 
 const (
 	filterEditID   = "/filter/edit/"
 	filterPresetID = "/filter/preset"
+	filterSavedID  = "/filter/saved"
+	filterSaveID   = "/filter/save"
 )
 
 // OnFilterEditor shows the filter editor.
 func (c *commands) OnFilterEditor(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(ui.CreateComponents(filterEditor(c.Lavalink.Player(*e.GuildID()).Filters)...))
+	return e.CreateMessage(ui.CreateComponents(filterEditor(c.Lavalink.Player(*e.GuildID()).Filters, c.savedFilters(e.Ctx, e.User().ID))...))
 }
 
 // OnFilterEdit changes the filters as the clicked button or picked preset says.
 func (c *commands) OnFilterEdit(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	edited, ok := filters.Edit(player.Filters, filterEdit(e.Data))
-	if !ok {
-		return e.CreateMessage(ui.CreateError("That filter doesn't exist any more, open the editor again"))
+	edited, err := c.editFilters(e.Ctx, player.Filters, e.Data)
+	if err != nil {
+		var wireErr *botwire.Error
+		if errors.As(err, &wireErr) {
+			return e.CreateMessage(ui.CreateError(wireErr.Message))
+		}
+		return e.CreateMessage(ui.CreateErr("Failed to load the preset", err))
 	}
-	if err := player.Update(e.Ctx, disgolink.WithFilters(edited)); err != nil {
+	if err = c.SetFilters(e.Ctx, player, edited); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to set the filters", err))
 	}
-	return e.UpdateMessage(ui.UpdateComponents(filterEditor(edited)...))
+	return e.UpdateMessage(ui.UpdateComponents(filterEditor(edited, c.savedFilters(e.Ctx, e.User().ID))...))
+}
+
+// editFilters returns the filters after a click in the editor.
+func (c *commands) editFilters(ctx context.Context, current lavalink.Filters, data discord.ComponentInteractionData) (lavalink.Filters, error) {
+	gone := &botwire.Error{Code: botwire.ErrorNotFound, Message: "That filter doesn't exist any more, open the editor again"}
+	edit := filterEdit(data)
+	if data.CustomID() == filterSavedID {
+		id, err := strconv.ParseInt(edit, 10, 64)
+		if err != nil {
+			return lavalink.Filters{}, gone
+		}
+		preset, err := c.Database.FilterPreset(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return lavalink.Filters{}, gone
+		}
+		return filters.Clean(preset.Filters), err
+	}
+	edited, ok := filters.Edit(current, edit)
+	if !ok {
+		return lavalink.Filters{}, gone
+	}
+	return edited, nil
+}
+
+// savedFilters are the presets a user saved. The editor works without them, so failing to load them is only logged.
+func (c *commands) savedFilters(ctx context.Context, userID snowflake.ID) []db.FilterPreset {
+	presets, err := c.Database.FilterPresets(ctx, userID)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to get filter presets", tint.Err(err))
+	}
+	return presets
+}
+
+// OnFilterSave asks for a name to save the player's filters under.
+func (c *commands) OnFilterSave(e *handler.ComponentEvent) error {
+	return e.Modal(discord.NewModalCreate(filterSaveID, "Save as preset",
+		discord.NewLabel("Name", discord.NewShortTextInput("name").WithMaxLength(db.MaxFilterPresetName)).
+			WithDescription("A name you used already is replaced"),
+	))
+}
+
+// OnFilterSaveModal saves the player's filters, and shows the editor with the new preset.
+func (c *commands) OnFilterSaveModal(e *handler.ModalEvent) error {
+	var current lavalink.Filters
+	if player := c.Lavalink.ExistingPlayer(*e.GuildID()); player != nil {
+		current = player.Filters
+	}
+	if _, err := c.Database.AddFilterPreset(e.Ctx, e.User().ID, e.Data.Text("name"), current); err != nil {
+		for _, known := range []error{db.ErrFilterPresetName, db.ErrFilterPresetEmpty, db.ErrTooManyFilterPreset} {
+			if errors.Is(err, known) {
+				message := known.Error()
+				return e.CreateMessage(ui.CreateError(strings.ToUpper(message[:1]) + message[1:]))
+			}
+		}
+		return e.CreateMessage(ui.CreateErr("Failed to save the preset", err))
+	}
+	return e.UpdateMessage(ui.UpdateComponents(filterEditor(current, c.savedFilters(e.Ctx, e.User().ID))...))
 }
 
 // filterEdit is what a click in the editor does, see filters.Edit.
@@ -47,7 +118,7 @@ func filterEdit(data discord.ComponentInteractionData) string {
 	return strings.TrimPrefix(data.CustomID(), filterEditID)
 }
 
-func filterEditor(current lavalink.Filters) []discord.LayoutComponent {
+func filterEditor(current lavalink.Filters, saved []db.FilterPreset) []discord.LayoutComponent {
 	current = filters.Clean(current)
 	active := filters.Name(current)
 	if active == "" {
@@ -85,13 +156,26 @@ func filterEditor(current lavalink.Filters) []discord.LayoutComponent {
 		}
 		return discord.NewSecondaryButton(name, filterEditID+edit)
 	}
-	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,
-		discord.NewSection(discord.NewTextDisplay("## Filters\nActive: **"+active+"**\n-# Changes take a few seconds until you hear them")).
+	components := []discord.ContainerSubComponent{
+		discord.NewSection(discord.NewTextDisplay("## Filters\nActive: **" + active + "**\n-# Changes take a few seconds until you hear them")).
 			WithAccessory(discord.NewDangerButton("Reset", filterEditID+filters.EditReset).WithDisabled(filters.Describe(current) == "")),
 		discord.NewActionRow(discord.NewStringSelectMenu(filterPresetID, "Pick a preset", options...)),
+	}
+	if len(saved) > 0 {
+		savedOptions := make([]discord.StringSelectMenuOption, len(saved))
+		marked := false
+		for i, p := range saved {
+			// A menu takes one default, and two presets can be the same.
+			same := !marked && filters.Same(p.Filters, current)
+			marked = marked || same
+			savedOptions[i] = discord.NewStringSelectMenuOption(p.Name, strconv.FormatInt(p.ID, 10)).WithDefault(same)
+		}
+		components = append(components, discord.NewActionRow(discord.NewStringSelectMenu(filterSavedID, "Pick one of your presets", savedOptions...)))
+	}
+	components = append(components,
 		discord.NewSmallSeparator(),
-		step("Speed", fmt.Sprintf("%g×", speed), filters.EditSpeedDown, filters.EditSpeedUp, speed <= 0.5, speed >= 2),
-		step("Pitch", fmt.Sprintf("%g×", pitch), filters.EditPitchDown, filters.EditPitchUp, pitch <= 0.5, pitch >= 2),
+		step("Speed", fmt.Sprintf("%g×", speed), filters.EditSpeedDown, filters.EditSpeedUp, speed <= filters.MinScale, speed >= filters.MaxScale),
+		step("Pitch", fmt.Sprintf("%g×", pitch), filters.EditPitchDown, filters.EditPitchUp, pitch <= filters.MinScale, pitch >= filters.MaxScale),
 		step("Bass", bass, filters.EditBassDown, filters.EditBassUp, ok && level == 0, ok && level == filters.MaxBass),
 		discord.NewSmallSeparator(),
 		discord.NewActionRow(
@@ -101,5 +185,7 @@ func filterEditor(current lavalink.Filters) []discord.LayoutComponent {
 			toggle("Rotation", filters.EditRotation, current.Rotation != nil),
 			toggle("Muffled", filters.EditLowPass, current.LowPass != nil),
 		),
-	)}
+		discord.NewActionRow(discord.NewSecondaryButton("Save as preset", filterSaveID).WithDisabled(filters.Describe(current) == "")),
+	)
+	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
 }

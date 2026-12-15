@@ -158,11 +158,11 @@ func (s *Server) writeModerationError(w http.ResponseWriter, r *http.Request, er
 		var restErr *rest.Error
 		if errors.As(err, &restErr) {
 			if rest.IsJSONErrorCode(err, rest.JSONErrorCodeLackPermissionsToPerformAction) || (restErr.Response != nil && restErr.Response.StatusCode == http.StatusForbidden) {
-				writeError(w, http.StatusBadGateway, "KittyBot doesn't have permission for that. Check its role is above the member's.")
+				writeError(w, http.StatusForbidden, "KittyBot doesn't have permission for that. Check its role is above the member's.")
 				return
 			}
 			if rest.IsJSONErrorCode(err, rest.JSONErrorCodeUnknownMember) {
-				writeError(w, http.StatusBadGateway, "That member isn't in the server any more")
+				writeError(w, http.StatusNotFound, "That member isn't in the server any more")
 				return
 			}
 		}

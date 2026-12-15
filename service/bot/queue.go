@@ -73,3 +73,22 @@ func setQueue(ctx context.Context, node *disgolink.Node, guildID snowflake.ID, t
 	_, err := lavaqueue.UpdateQueue(ctx, node, guildID, lavaqueue.QueueUpdate{Tracks: &queueTracks})
 	return err
 }
+
+// SkipTrack plays the next track of the queue and returns it. With an empty queue it ends the playing track, as if it ran
+// out, and returns nil. The error is a 404, see IsNotFound, when nothing is playing either.
+func SkipTrack(ctx context.Context, player *disgolink.Player) (*lavalink.Track, error) {
+	track, err := lavaqueue.QueueNextTrack(ctx, player.Node, player.GuildID, 1)
+	if err == nil {
+		return track, nil
+	}
+	if !IsNotFound(err) || player.Track == nil {
+		return nil, err
+	}
+	// A player that stays paused would keep what is queued next paused too.
+	if err = player.Update(ctx, disgolink.WithNullTrack(), disgolink.WithPaused(false)); err != nil {
+		return nil, err
+	}
+	// Otherwise it is only gone once Lavalink's event for it arrives, and whoever asked still sees it playing.
+	player.Track = nil
+	return nil, nil
+}

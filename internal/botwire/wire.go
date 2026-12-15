@@ -87,8 +87,10 @@ type Player struct {
 	// Position is how far into Track the player was at PositionAt, in milliseconds.
 	Position   int64     `json:"position"`
 	PositionAt time.Time `json:"position_at"`
-	Paused     bool      `json:"paused"`
-	Volume     int       `json:"volume"`
+	// Speed is how much of the song plays in a second right now. After a change it takes some seconds to be the filters'.
+	Speed  float64 `json:"speed"`
+	Paused bool    `json:"paused"`
+	Volume int     `json:"volume"`
 	// QueueType is normal, repeat_track or repeat_queue.
 	QueueType string  `json:"queue_type"`
 	Queue     []Track `json:"queue"`

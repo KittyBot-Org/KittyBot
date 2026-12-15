@@ -117,7 +117,7 @@ func playerStatus(code botwire.ErrorCode) int {
 	case botwire.ErrorNotFound:
 		return http.StatusNotFound
 	default:
-		return http.StatusBadGateway
+		return http.StatusInternalServerError
 	}
 }
 
@@ -128,7 +128,11 @@ func writeBotError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusServiceUnavailable, "KittyBot is offline right now, please try again later")
 		return
 	}
-	writeError(w, http.StatusBadGateway, "KittyBot didn't answer, please try again")
+	status := http.StatusInternalServerError
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, nats.ErrTimeout) {
+		status = http.StatusGatewayTimeout
+	}
+	writeError(w, status, "KittyBot didn't answer, please try again")
 }
 
 func (s *Server) handlePlayer(w http.ResponseWriter, r *http.Request, current *session, _ login, guild guildAccess) {
@@ -420,7 +424,7 @@ type libraryPlaylist struct {
 	Tracks int    `json:"tracks"`
 }
 
-// handleLibrary lists the user's liked songs and playlists, which the player page can play.
+// handleLibrary lists the user's liked songs, playlists and the songs they played last, which the player page can play.
 func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request, current *session, _ login) {
 	liked, err := s.Database.GetLikedTracks(r.Context(), int64(current.UserID))
 	if err != nil {
@@ -434,6 +438,12 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request, current *
 		writeError(w, http.StatusInternalServerError, "Failed to load your playlists")
 		return
 	}
+	played, err := s.Database.ListPlayHistory(r.Context(), int64(current.UserID))
+	if err != nil {
+		slog.ErrorContext(r.Context(), "failed to load play history", tint.Err(err))
+		writeError(w, http.StatusInternalServerError, "Failed to load the songs you played")
+		return
+	}
 
 	likedPayload := make([]libraryTrack, 0, len(liked))
 	for _, row := range liked {
@@ -442,6 +452,17 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request, current *
 			continue
 		}
 		likedPayload = append(likedPayload, libraryTrack{ID: row.ID, Query: "liked_track:" + strconv.FormatInt(row.ID, 10), Track: botwire.NewTrack(track)})
+	}
+	playedPayload := make([]libraryTrack, 0, len(played))
+	for _, row := range played {
+		var track lavalink.Track
+		if err = json.Unmarshal(row.Track, &track); err != nil {
+			continue
+		}
+		wire := botwire.NewTrack(track)
+		// With the encoded track the song can be saved to a playlist.
+		wire.Encoded = track.Encoded
+		playedPayload = append(playedPayload, libraryTrack{ID: row.ID, Query: "play_history:" + strconv.FormatInt(row.ID, 10), Track: wire})
 	}
 	playlistPayload := make([]libraryPlaylist, 0, len(playlists))
 	for _, playlist := range playlists {
@@ -456,5 +477,5 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request, current *
 			Tracks: len(tracks),
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"liked": likedPayload, "playlists": playlistPayload})
+	writeJSON(w, http.StatusOK, map[string]any{"liked": likedPayload, "playlists": playlistPayload, "played": playedPayload})
 }

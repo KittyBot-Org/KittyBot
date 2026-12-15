@@ -8,6 +8,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type FilterPreset struct {
+	ID      int64
+	UserID  int64
+	Name    string
+	Filters []byte
+}
+
 type Guild struct {
 	ID                     int64
 	AnnouncementChannelID  int64

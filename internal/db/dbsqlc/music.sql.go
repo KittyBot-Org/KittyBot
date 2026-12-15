@@ -340,6 +340,38 @@ func (q *Queries) ListLavalinkNodes(ctx context.Context) ([]ListLavalinkNodesRow
 	return items, nil
 }
 
+const listPlayHistory = `-- name: ListPlayHistory :many
+SELECT id, user_id, played_at, track
+FROM play_histories
+WHERE user_id = $1
+ORDER BY played_at DESC, id DESC
+`
+
+func (q *Queries) ListPlayHistory(ctx context.Context, userID int64) ([]PlayHistory, error) {
+	rows, err := q.db.Query(ctx, listPlayHistory, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlayHistory{}
+	for rows.Next() {
+		var i PlayHistory
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.PlayedAt,
+			&i.Track,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlaylistGuilds = `-- name: ListPlaylistGuilds :many
 SELECT guild_id
 FROM playlist_guilds

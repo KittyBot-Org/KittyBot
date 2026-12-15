@@ -118,17 +118,19 @@ func (s *Server) handleGuilds(w http.ResponseWriter, _ *http.Request, current *s
 	writeJSON(w, http.StatusOK, guilds)
 }
 
-// voiceGuild is a guild where the user sits in a voice channel, for the music player's server switcher.
+// voiceGuild is a guild where the user or the bot is in a voice channel, for the music player's server switcher.
 type voiceGuild struct {
 	ID      Snowflake `json:"id"`
 	Name    string    `json:"name"`
 	IconURL *string   `json:"icon_url"`
-	// Channel is the voice channel's name, empty when the cache doesn't know it.
+	// Channel is the voice channel's name, empty when the cache doesn't know it. It is the user's when they are in one.
 	Channel string `json:"channel"`
+	// Joined is whether the user is in a voice channel there. Otherwise only the bot is, and they can just look.
+	Joined bool `json:"joined"`
 }
 
-// handleVoiceGuilds lists the guilds with KittyBot where the user is in a voice channel right now. That can be more
-// than one, since bots, alts and the client on several devices each have their own voice state.
+// handleVoiceGuilds lists the user's guilds where they or KittyBot are in a voice channel right now, those they are in
+// first. That can be more than one, since bots, alts and the client on several devices each have their own voice state.
 func (s *Server) handleVoiceGuilds(w http.ResponseWriter, _ *http.Request, current *session, info login) {
 	found := make([]*voiceGuild, len(info.Guilds))
 	var wg sync.WaitGroup
@@ -139,14 +141,17 @@ func (s *Server) handleVoiceGuilds(w http.ResponseWriter, _ *http.Request, curre
 			limit <- struct{}{}
 			defer func() { <-limit }()
 			state, ok := s.Cache.VoiceState(guild.ID, current.UserID)
-			if !ok || state.ChannelID == nil {
-				return
+			joined := ok && state.ChannelID != nil
+			if !joined {
+				if state, ok = s.Cache.VoiceState(guild.ID, s.ApplicationID); !ok || state.ChannelID == nil {
+					return
+				}
 			}
 			channel := ""
 			if c, ok := s.Cache.Channel(*state.ChannelID); ok {
 				channel = c.Name()
 			}
-			found[i] = &voiceGuild{ID: Snowflake(guild.ID), Name: guild.Name, IconURL: guild.IconURL(discord.WithSize(128)), Channel: channel}
+			found[i] = &voiceGuild{ID: Snowflake(guild.ID), Name: guild.Name, IconURL: guild.IconURL(discord.WithSize(128)), Channel: channel, Joined: joined}
 		})
 	}
 	wg.Wait()
@@ -157,6 +162,12 @@ func (s *Server) handleVoiceGuilds(w http.ResponseWriter, _ *http.Request, curre
 		}
 	}
 	slices.SortFunc(guilds, func(a, b voiceGuild) int {
+		if a.Joined != b.Joined {
+			if a.Joined {
+				return -1
+			}
+			return 1
+		}
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	writeJSON(w, http.StatusOK, guilds)
@@ -350,7 +361,7 @@ func (s *Server) handleChannels(w http.ResponseWriter, r *http.Request, _ *sessi
 	channels, err := s.Rest.GetGuildChannels(guild.ID, rest.WithCtx(r.Context()))
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to get channels", tint.Err(err))
-		writeError(w, http.StatusBadGateway, "Failed to load the channels")
+		writeError(w, http.StatusInternalServerError, "Failed to load the channels")
 		return
 	}
 	categories := map[snowflake.ID]discord.GuildChannel{}
@@ -405,7 +416,7 @@ func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request, _ *session,
 	roles, err := s.Rest.GetRoles(guild.ID, rest.WithCtx(r.Context()))
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to get roles", tint.Err(err))
-		writeError(w, http.StatusBadGateway, "Failed to load the roles")
+		writeError(w, http.StatusInternalServerError, "Failed to load the roles")
 		return
 	}
 	type roleInfo struct {
@@ -634,7 +645,7 @@ func (s *Server) handlePublishTag(w http.ResponseWriter, r *http.Request, _ *ses
 	}, rest.WithCtx(r.Context()))
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to publish tag", slog.Int64("tag_id", tag.ID), tint.Err(err))
-		writeError(w, http.StatusBadGateway, "Discord didn't accept that command")
+		writeError(w, http.StatusBadRequest, "Discord didn't accept that command")
 		return
 	}
 	if err = s.Database.SetTagCommandID(r.Context(), dbsqlc.SetTagCommandIDParams{ID: tag.ID, CommandID: int64(command.ID())}); err != nil {

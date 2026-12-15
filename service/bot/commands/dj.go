@@ -14,7 +14,6 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
-	"github.com/kittybot-org/kittybot/internal/filters"
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
@@ -109,7 +108,7 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 				seconds = -seconds
 			}
 			command.Action = botwire.ActionSeek
-			command.Position = max(player.Position()+seconds, 0).Milliseconds()
+			command.Position = max(c.SongPosition(player)+seconds, 0).Milliseconds()
 		case "/queue/clear":
 			command.Action = botwire.ActionQueueClear
 		case "/queue/remove":
@@ -167,9 +166,9 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 		case customID == "/queue/clear-yes":
 			command.Action = botwire.ActionQueueClear
 		case strings.HasPrefix(customID, "/filter/"):
-			edited, ok := filters.Edit(player.Filters, filterEdit(i.Data))
-			if !ok {
-				return command, gatePropose, &botwire.Error{Code: botwire.ErrorNotFound, Message: "That filter doesn't exist any more, open the editor again"}
+			edited, err := c.editFilters(e.Ctx, player.Filters, i.Data)
+			if err != nil {
+				return command, gatePropose, err
 			}
 			command.Action = botwire.ActionFilters
 			command.Filters = &edited
