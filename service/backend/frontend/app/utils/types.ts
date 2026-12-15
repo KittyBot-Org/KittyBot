@@ -241,6 +241,8 @@ export interface Player {
   track: Track | null;
   position: number;
   position_at: string;
+  // speed is how much of the song plays in a second right now.
+  speed: number;
   paused: boolean;
   volume: number;
   queue_type: QueueType;
@@ -260,9 +262,15 @@ export interface Filters {
   rotation?: { rotationHz: number };
   karaoke?: { level: number; monoLevel: number; filterBand: number; filterWidth: number };
   lowPass?: { smoothing: number };
-  // Set with the /filter commands; the editor keeps them.
-  distortion?: Record<string, number>;
-  channelMix?: Record<string, number>;
+  distortion?: { sinOffset: number; sinScale: number; cosOffset: number; cosScale: number; tanOffset: number; tanScale: number; offset: number; scale: number };
+  channelMix?: { leftToLeft: number; leftToRight: number; rightToLeft: number; rightToRight: number };
+}
+
+// SavedFilters is a filter preset the user saved.
+export interface SavedFilters {
+  id: number;
+  name: string;
+  filters: Filters;
 }
 
 export interface FilterPreset {
@@ -338,6 +346,8 @@ export interface LibraryPlaylist {
 
 export interface Library {
   liked: LibraryTrack[];
+  // The last songs the user played in any server, the newest first.
+  played: LibraryTrack[];
   playlists: LibraryPlaylist[];
 }
 
@@ -365,7 +375,9 @@ export interface VoiceGuild {
   id: string;
   name: string;
   icon_url: string | null;
+  // The user's voice channel there, or the bot's when they aren't in one.
   channel: string;
+  joined: boolean;
 }
 
 // The start page of a guild's dashboard. reports needs moderator access, setup admin access.

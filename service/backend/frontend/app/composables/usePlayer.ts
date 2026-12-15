@@ -69,9 +69,8 @@ export function usePlayer(guildID: Ref<string>) {
     if (!player?.track) {
       return 0;
     }
-    // The speed filter moves through the song faster or slower.
-    const speed = (player.filters?.timescale?.speed ?? 1) * (player.filters?.timescale?.rate ?? 1);
-    const elapsed = player.paused ? 0 : (now.value - receivedAt.value) * speed;
+    // The speed filter moves through the song faster or slower. The bot sends again once a new speed is heard.
+    const elapsed = player.paused ? 0 : (now.value - receivedAt.value) * (player.speed || 1);
     return Math.min(player.position + elapsed, player.track.length);
   });
 
@@ -79,10 +78,12 @@ export function usePlayer(guildID: Ref<string>) {
   const toast = useToast();
 
   async function command(action: string, body: Record<string, unknown> = {}) {
+    const asksDJ = !!view.value?.player?.dj?.active && !view.value.viewer_dj;
     const result = await run(() => $fetch<{ message: string; view: PlayerView }>(`/api/guilds/${guildID.value}/player/${action}`, { method: "POST", body }));
     if (result) {
       update(result.view);
-      if (result.message) {
+      // The player shows what most commands did. A like it doesn't show, nor that a DJ has to approve something first.
+      if (result.message && (action === "like" || asksDJ)) {
         toast.add({ title: result.message, icon: "i-lucide-music" });
       }
     }

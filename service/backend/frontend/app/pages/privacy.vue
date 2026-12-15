@@ -6,7 +6,7 @@ const { data: config } = useSiteConfig();
 const updated = "December 15, 2026";
 
 const aboutYou = [
-  { icon: "i-lucide-heart", title: "Music", text: "Your liked songs, your playlists, and the last 10 songs you played, so you can find them again." },
+  { icon: "i-lucide-heart", title: "Music", text: "Your liked songs, your playlists, saved filters, and the last 10 songs you played, so you can find them again." },
   { icon: "i-lucide-vote", title: "Votes", text: "When your vote for KittyBot on a bot list runs out, so you get the voter perks until then." },
   { icon: "i-lucide-log-in", title: "Website login", text: "Your Discord user id and the tokens Discord gives the website to list your servers. A login ends after 30 days or when you log out." },
 ];
@@ -91,7 +91,7 @@ const notStored = [
         <h2 class="mb-2 text-xl font-semibold">Deleting your data</h2>
         <p>You can delete most of it yourself:</p>
         <ul class="mt-2 list-disc space-y-1 pl-6">
-          <li>Liked songs with <code>/liked-songs clear</code> and playlists with <code>/playlists delete</code>.</li>
+          <li>Liked songs with <code>/liked-songs clear</code>, playlists with <code>/playlists delete</code>, and saved filters in the filter editor of the web player.</li>
           <li>Your website login by logging out.</li>
           <li>Tags and reports, if you are an admin or moderator, here on the website or with <code>/tags delete</code> and <code>/mod delete-reports</code>.</li>
         </ul>

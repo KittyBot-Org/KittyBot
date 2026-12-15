@@ -4,7 +4,7 @@ import type { Selection } from "~/composables/useSelection";
 // SelectionBar sits above a track list with the actions for the selected songs in its slot. It stays while the list
 // has songs and keeps to one line, so selecting doesn't make the list jump; the actions only show once something is
 // selected. Its checkbox lines up with the rows': with nothing selected it selects all, otherwise it clears the selection.
-const props = defineProps<{ selection: Selection }>();
+const props = defineProps<{ selection: Pick<Selection, "count" | "total" | "allSelected" | "clear" | "selectAll"> }>();
 
 const icon = computed(() => {
   if (props.selection.allSelected.value) return "i-lucide-square-check";
@@ -13,7 +13,7 @@ const icon = computed(() => {
 </script>
 
 <template>
-  <div v-if="props.selection.total.value" class="mb-2 flex items-center gap-3 rounded-md bg-elevated px-2 py-1.5">
+  <div v-if="props.selection.total.value" class="mb-2 flex items-center gap-2 sm:gap-3 rounded-md bg-elevated px-2 py-1.5">
     <button
       type="button"
       role="checkbox"
@@ -26,7 +26,7 @@ const icon = computed(() => {
       <UIcon :name="icon" class="size-4" />
     </button>
     <span class="min-w-0 flex-1 truncate text-sm" :class="props.selection.count.value ? 'font-medium' : 'text-muted'">
-      {{ props.selection.count.value ? `${props.selection.count.value} selected` : "Select songs" }}
+      {{ props.selection.count.value ? `${props.selection.count.value} selected` : "Select" }}
     </span>
     <!-- Without a selection the actions are hidden but keep their space, so the bar's height never changes. A disabled
     fieldset also takes them out of the tab order, whatever their own state. -->

@@ -43,7 +43,7 @@ function replace(report: Report) {
 }
 
 async function confirm(report: Report) {
-  const result = await run(() => $fetch<Report>(`${base.value}/reports/${report.id}/confirm`, { method: "POST" }), `Confirmed report #${report.id}`);
+  const result = await run(() => $fetch<Report>(`${base.value}/reports/${report.id}/confirm`, { method: "POST" }));
   if (result) {
     replace(result);
   }
@@ -55,7 +55,7 @@ async function deleteReport() {
   if (!report) {
     return;
   }
-  const done = await run(() => $fetch(`${base.value}/reports/${report.id}`, { method: "DELETE" }).then(() => true), `Deleted report #${report.id}`);
+  const done = await run(() => $fetch(`${base.value}/reports/${report.id}`, { method: "DELETE" }).then(() => true));
   if (done) {
     deleting.value = null;
     await refresh();

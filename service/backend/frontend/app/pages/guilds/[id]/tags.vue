@@ -40,8 +40,8 @@ function replace(tag: Tag) {
 async function saveTag() {
   const body = { name: editorName.value.trim().toLowerCase(), content: editorContent.value };
   const tag = editing.value
-    ? await run(() => $fetch<Tag>(`${base.value}/${editing.value!.id}`, { method: "PATCH", body }), "Tag saved")
-    : await run(() => $fetch<Tag>(base.value, { method: "POST", body }), "Tag created");
+    ? await run(() => $fetch<Tag>(`${base.value}/${editing.value!.id}`, { method: "PATCH", body }))
+    : await run(() => $fetch<Tag>(base.value, { method: "POST", body }));
   if (tag) {
     replace(tag);
     editorOpen.value = false;
@@ -54,7 +54,7 @@ async function deleteTag() {
   if (!tag) {
     return;
   }
-  const done = await run(() => $fetch(`${base.value}/${tag.id}`, { method: "DELETE" }).then(() => true), `Deleted ${tag.name}`);
+  const done = await run(() => $fetch(`${base.value}/${tag.id}`, { method: "DELETE" }).then(() => true));
   if (done) {
     tags.value = tags.value.filter((existing) => existing.id !== tag.id);
     deleting.value = null;
@@ -72,14 +72,14 @@ async function publish() {
   if (!tag) {
     return;
   }
-  const result = await run(() => $fetch<Tag>(`${base.value}/${tag.id}/publish`, { method: "POST", body: { description: publishDescription.value } }), `Published /${tag.name}`);
+  const result = await run(() => $fetch<Tag>(`${base.value}/${tag.id}/publish`, { method: "POST", body: { description: publishDescription.value } }));
   if (result) {
     replace(result);
     publishing.value = null;
   }
 }
 async function unpublish(tag: Tag) {
-  const result = await run(() => $fetch<Tag>(`${base.value}/${tag.id}/publish`, { method: "DELETE" }), `Unpublished /${tag.name}`);
+  const result = await run(() => $fetch<Tag>(`${base.value}/${tag.id}/publish`, { method: "DELETE" }));
   if (result) {
     replace(result);
   }

@@ -41,6 +41,13 @@
   --ui-bg-accented: #2a2a2a;
 }
 
+/* A long list that scrolls by itself, with a scrollbar that doesn't stand out. */
+@utility scroll-list {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border-accented) transparent;
+}
+
 /* Tailwind 4 gives buttons the default arrow cursor; show the hand on everything clickable, and the "not allowed"
    cursor on what is disabled. */
 @layer base {

@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import type { VoiceGuild } from "~/utils/types";
 
-// The servers where the user is in voice, so they can jump between players. The open server stays in the list even
+// The servers where the user or KittyBot is in voice, so they can jump between players. The open server stays in the list even
 // after they leave its voice channel, so it doesn't vanish under them.
 const props = defineProps<{ guilds: VoiceGuild[]; current?: { id: string; name: string; icon_url: string | null } }>();
 
 const items = computed(() => {
   const guilds = [...props.guilds];
   if (props.current && !guilds.some((guild) => guild.id === props.current!.id)) {
-    guilds.unshift({ ...props.current, channel: "" });
+    guilds.unshift({ ...props.current, channel: "", joined: false });
   }
   return guilds;
 });
@@ -25,8 +25,8 @@ const items = computed(() => {
     >
       <GuildIcon :name="guild.name" :icon-url="guild.icon_url" size="sm" />
       <span class="max-w-48 truncate text-sm font-medium">{{ guild.name }}</span>
-      <span v-if="guild.channel" class="flex items-center gap-1 text-xs text-muted">
-        <UIcon name="i-lucide-volume-2" class="size-3.5" />{{ guild.channel }}
+      <span v-if="guild.channel" class="flex items-center gap-1 text-xs text-muted" :title="guild.joined ? 'You are in this voice channel' : 'KittyBot is in this voice channel, you are not'">
+        <UIcon :name="guild.joined ? 'i-lucide-volume-2' : 'i-lucide-bot'" class="size-3.5" />{{ guild.channel }}
       </span>
     </NuxtLink>
   </div>

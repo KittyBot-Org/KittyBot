@@ -9,7 +9,7 @@ const emit = defineEmits<{ select: [event: MouseEvent] }>();
 <template>
   <!-- Selectable rows get room around them, so a selected row's tint doesn't sit flush against the checkbox. -->
   <div
-    class="flex min-w-0 items-center gap-3 rounded-md"
+    class="flex min-w-0 items-center gap-2 rounded-md sm:gap-3 @max-lg:gap-2"
     :class="selectable ? ['px-2 py-1 transition-colors', selected ? 'bg-primary/10' : 'hover:bg-elevated/50'] : []"
   >
     <button
@@ -24,7 +24,7 @@ const emit = defineEmits<{ select: [event: MouseEvent] }>();
     >
       <UIcon :name="selected ? 'i-lucide-square-check' : 'i-lucide-square'" class="size-4" />
     </button>
-    <span v-if="index !== undefined" class="w-6 shrink-0 text-right text-sm tabular-nums text-dimmed">{{ index + 1 }}</span>
+    <span v-if="index !== undefined" class="w-6 shrink-0 text-right text-sm tabular-nums text-dimmed max-sm:hidden @max-lg:hidden">{{ index + 1 }}</span>
     <img v-if="track.artwork_url" :src="track.artwork_url" alt="" class="size-10 shrink-0 rounded object-cover" loading="lazy" referrerpolicy="no-referrer" />
     <div v-else class="flex size-10 shrink-0 items-center justify-center rounded bg-elevated">
       <UIcon name="i-lucide-music" class="size-5 text-dimmed" />

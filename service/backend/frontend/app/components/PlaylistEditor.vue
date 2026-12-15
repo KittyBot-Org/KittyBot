@@ -67,7 +67,7 @@ watch(
 async function rename() {
   const value = name.value.trim();
   if (!value || value === props.playlist?.name) return;
-  if ((await run(() => $fetch(base.value, { method: "PATCH", body: { name: value } }), `Renamed to ${value}`)) !== undefined) {
+  if ((await run(() => $fetch(base.value, { method: "PATCH", body: { name: value } }))) !== undefined) {
     emit("changed");
   }
 }
@@ -84,7 +84,7 @@ async function move(index: number, to: number) {
 }
 
 async function remove(song: PlaylistSong) {
-  if ((await run(() => $fetch(`${base.value}/tracks/${song.id}`, { method: "DELETE" }), `Removed ${song.track.title}`)) !== undefined) {
+  if ((await run(() => $fetch(`${base.value}/tracks/${song.id}`, { method: "DELETE" }))) !== undefined) {
     songs.value = songs.value.filter((item) => item.id !== song.id);
     emit("changed");
   }
@@ -102,7 +102,7 @@ async function removeSelected() {
       removed.add(song.id);
     }
     return true;
-  }, `Removed ${chosen.length === 1 ? chosen[0]!.track.title : `${chosen.length} songs`}`);
+  });
   // Songs removed before a failure are gone too.
   if (removed.size) {
     songs.value = songs.value.filter((song) => !removed.has(song.id));
@@ -111,20 +111,24 @@ async function removeSelected() {
 }
 
 // Songs are found and added here without playing them.
-const { query, source, results, previous, kind, searching, isURL, search, open: openCollection, back, clear: clearSearch } = useSongSearch();
-const resultSelection = useSelection(() => results.value?.tracks ?? []);
+const { query, source, results, kind, tree, searching, isURL, search, clear: clearSearch } = useSongSearch();
+
+// addFound adds songs that may have to be loaded first, like those of an album.
+async function addFound(load: () => Promise<Track[] | undefined>) {
+  const tracks = await load();
+  if (tracks) await addSongs(tracks);
+}
 
 async function addSongs(tracks: Track[]) {
   const chosen = tracks.filter((track) => track.encoded);
   if (!chosen.length) return;
-  const what = chosen.length === 1 ? chosen[0]!.title : `${chosen.length} songs`;
   await run(async () => {
     // The server takes 500 songs at a time, and links can have more.
     for (let i = 0; i < chosen.length; i += 500) {
       await $fetch(`${base.value}/tracks`, { method: "POST", body: { tracks: chosen.slice(i, i + 500) } });
     }
-  }, `Added ${what}`);
-  resultSelection.clear();
+  });
+  tree.clear();
   // Load the list again either way: some songs may be in before a failure, and the new ones need their ids.
   await load();
   emit("changed");
@@ -136,7 +140,7 @@ function playSelected() {
 }
 
 async function deletePlaylist() {
-  if ((await run(() => $fetch(base.value, { method: "DELETE" }), `Deleted ${props.playlist?.name}`)) !== undefined) {
+  if ((await run(() => $fetch(base.value, { method: "DELETE" }))) !== undefined) {
     open.value = false;
     emit("changed");
   }
@@ -173,10 +177,7 @@ watch(
 
 async function setGuildShared(guild: GuildSummary, value: boolean) {
   const url = `/api/guilds/${guild.id}/playlists/${props.playlist!.id}`;
-  const done = await run(
-    () => $fetch(url, { method: value ? "PUT" : "DELETE" }),
-    value ? `Shared with ${guild.name}` : `Taken out of ${guild.name}`,
-  );
+  const done = await run(() => $fetch(url, { method: value ? "PUT" : "DELETE" }));
   if (done !== undefined) {
     sharedGuilds.value = value ? [...sharedGuilds.value, guild.id] : sharedGuilds.value.filter((id) => id !== guild.id);
   }
@@ -193,7 +194,7 @@ async function saveCopy() {
 }
 
 async function takeOut() {
-  const done = await run(() => $fetch(`/api/guilds/${props.guildId}/playlists/${props.playlist!.id}`, { method: "DELETE" }), `Took ${name.value} out of the server`);
+  const done = await run(() => $fetch(`/api/guilds/${props.guildId}/playlists/${props.playlist!.id}`, { method: "DELETE" }));
   if (done !== undefined) {
     open.value = false;
     emit("changed");
@@ -230,28 +231,27 @@ async function takeOut() {
           <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="search()">
             <UInput v-model="query" icon="i-lucide-search" placeholder="Search, or paste a link" class="flex-1" />
             <USelect v-if="!isURL" v-model="source" :items="searchSources" class="sm:w-36" />
-            <UButton type="submit" color="neutral" variant="subtle" :label="isURL ? 'Show songs' : 'Search'" :loading="searching" :disabled="!query.trim()" />
+            <UButton type="submit" color="neutral" variant="subtle" :label="isURL ? 'Open' : 'Search'" :loading="searching" :disabled="!query.trim()" />
           </form>
           <div v-if="results">
-            <SearchCollections v-model:kind="kind" :results="results" :loading="searching" class="max-h-80 overflow-y-auto" @open="openCollection" />
             <div class="mb-2 flex items-center justify-between gap-2">
-              <UButton v-if="previous" size="xs" color="neutral" variant="ghost" icon="i-lucide-arrow-left" aria-label="Back to the results" @click="back" />
               <p class="min-w-0 flex-1 truncate text-sm text-muted">{{ results.playlist || "Results" }} · {{ results.tracks.length }} {{ results.tracks.length === 1 ? "song" : "songs" }}</p>
               <div class="flex shrink-0 gap-1">
                 <UButton v-if="results.playlist" size="xs" icon="i-lucide-plus" label="Add all" :disabled="pending" @click="addSongs(results.tracks)" />
                 <UButton size="xs" color="neutral" variant="ghost" label="Close" @click="clearSearch" />
               </div>
             </div>
-            <SelectionBar v-if="kind === 'song' || !results.collections?.length" :selection="resultSelection">
-              <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="pending" @click="addSongs(resultSelection.tracks.value)" />
-            </SelectionBar>
-            <ul v-if="kind === 'song' || !results.collections?.length" class="max-h-72 space-y-1 overflow-y-auto pr-1">
-              <li v-for="(item, index) in results.tracks" :key="`${index}-${item.encoded}`">
-                <TrackItem :track="item" selectable :selected="resultSelection.isSelected(index)" @select="resultSelection.toggle(index, $event)">
-                  <UButton size="xs" icon="i-lucide-plus" :aria-label="`Add ${item.title}`" :disabled="pending" @click="addSongs([item])" />
-                </TrackItem>
-              </li>
-            </ul>
+            <SearchResults v-model:kind="kind" :results="results" :tree="tree" list-class="max-h-80">
+              <template #selected>
+                <UButton size="xs" icon="i-lucide-plus" label="Add" :loading="tree.resolving.value" :disabled="pending" @click="addFound(tree.selectedTracks)" />
+              </template>
+              <template #song="{ track: item }">
+                <UButton size="xs" icon="i-lucide-plus" :aria-label="`Add ${item.title}`" :disabled="pending" @click="addSongs([item])" />
+              </template>
+              <template #collection="{ collection }">
+                <UButton size="xs" icon="i-lucide-plus" :aria-label="`Add all songs of ${collection.name}`" :disabled="pending || tree.isLoading(collection)" @click="addFound(() => tree.load(collection))" />
+              </template>
+            </SearchResults>
           </div>
         </div>
 

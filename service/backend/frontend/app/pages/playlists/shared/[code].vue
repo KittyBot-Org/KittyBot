@@ -14,7 +14,8 @@ const tracks = computed(() => (playlist.value?.tracks ?? []).map((song) => song.
 const mine = computed(() => !!me.value && playlist.value?.owner.id === me.value.user.id);
 
 // The servers the user is in a voice channel in, to play the playlist there. Only asked when logged in.
-const { data: voiceGuilds, execute: loadVoice } = useFetch<VoiceGuild[]>("/api/me/voice", { lazy: true, server: false, immediate: false, default: () => [] });
+const { data: allVoiceGuilds, execute: loadVoice } = useFetch<VoiceGuild[]>("/api/me/voice", { lazy: true, server: false, immediate: false, default: () => [] });
+const voiceGuilds = computed(() => allVoiceGuilds.value.filter((guild) => guild.joined));
 watch(me, (value) => value && loadVoice(), { immediate: true });
 
 async function saveCopy() {
