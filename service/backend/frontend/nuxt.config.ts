@@ -63,7 +63,12 @@ export default defineNuxtConfig({
         { name: "twitter:card", content: "summary_large_image" },
         { name: "twitter:image", content: "https://kittybot.de/SocialMediaPreview.png" },
       ],
-      link: [{ rel: "icon", type: "image/png", href: "/favicon.png" }],
+      link: [
+        { rel: "icon", type: "image/png", href: "/favicon.png" },
+        // Every page uses both fonts right away, and the browser would only find them in the stylesheet.
+        { rel: "preload", as: "font", type: "font/woff2", href: "/fonts/Quicksand-Medium.woff2", crossorigin: "" },
+        { rel: "preload", as: "font", type: "font/woff2", href: "/fonts/Bungee-Regular.woff2", crossorigin: "" },
+      ],
     },
   },
   vite: {

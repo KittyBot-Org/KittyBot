@@ -53,6 +53,6 @@ onBeforeUnmount(() => {
 <template>
   <!-- All frames are stacked and loaded up front, so the blink doesn't flicker while one loads. -->
   <span class="inline-grid">
-    <img v-for="(src, index) in frames" :key="index" :src="src" :alt="index === 0 ? (alt ?? '') : ''" :aria-hidden="index !== 0" class="col-start-1 row-start-1 size-full" :class="{ invisible: frame !== index }" />
+    <img v-for="(src, index) in frames" :key="index" :src="src" :alt="index === 0 ? (alt ?? '') : ''" :aria-hidden="index === 0 ? undefined : 'true'" class="col-start-1 row-start-1 size-full" :class="{ invisible: frame !== index }" />
   </span>
 </template>

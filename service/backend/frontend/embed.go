@@ -87,6 +87,11 @@ func handlerFor(root fs.FS) (http.Handler, error) {
 		if !ok {
 			if d, ok := assets[path.Join(name, "index.html")]; ok {
 				name, a = path.Join(name, "index.html"), d
+			} else if isFile(name) {
+				// Answering with the app shell would pass it off as the missing file, like robots.txt or a script that
+				// an update removed.
+				http.NotFound(w, r)
+				return
 			} else {
 				// SPA fallback: unknown paths render the app shell.
 				name, a = "index.html", assets["index.html"]
@@ -101,6 +106,8 @@ func handlerFor(root fs.FS) (http.Handler, error) {
 		if strings.HasPrefix(name, "_nuxt/") {
 			// Content-hashed build output never changes under the same name.
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else if strings.HasPrefix(name, "fonts/") {
+			h.Set("Cache-Control", "public, max-age=2592000")
 		} else {
 			// The app shell must be revalidated so new deploys are picked up.
 			h.Set("Cache-Control", "no-cache")
@@ -118,4 +125,9 @@ func handlerFor(root fs.FS) (http.Handler, error) {
 		}
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
 	}), nil
+}
+
+// isFile reports whether a path asks for a file instead of a page. No page has a dot in its last part.
+func isFile(name string) bool {
+	return strings.HasPrefix(name, "_nuxt/") || strings.HasPrefix(name, ".well-known/") || strings.Contains(path.Base(name), ".")
 }

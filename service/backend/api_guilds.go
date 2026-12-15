@@ -56,11 +56,18 @@ func (s *Server) userInfoOf(r *http.Request, id snowflake.ID) userInfo {
 	return newUserInfo(user)
 }
 
-func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, current *session, info login) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"user": newUserInfo(info.User),
-		"dev":  s.isDev(current.UserID),
-	})
+// handleMe says who is logged in, null for nobody. Every page asks, so not being logged in is no error here.
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	if sessionFrom(r.Context()) == nil {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	s.requireLogin(func(w http.ResponseWriter, _ *http.Request, current *session, info login) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"user": newUserInfo(info.User),
+			"dev":  s.isDev(current.UserID),
+		})
+	})(w, r)
 }
 
 // guildInfo is one of the user's guilds.

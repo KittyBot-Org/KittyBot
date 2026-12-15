@@ -3,14 +3,14 @@
 
 @font-face {
   font-family: "Quicksand";
-  src: url("/fonts/Quicksand-Medium.ttf") format("truetype");
+  src: url("/fonts/Quicksand-Medium.woff2") format("woff2");
   font-weight: 300 700;
   font-display: swap;
 }
 
 @font-face {
   font-family: "Bungee";
-  src: url("/fonts/Bungee-Regular.ttf") format("truetype");
+  src: url("/fonts/Bungee-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }

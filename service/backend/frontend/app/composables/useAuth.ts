@@ -7,9 +7,9 @@ export function useAuth() {
 
   function refresh(): Promise<void> {
     if (!loading.value) {
-      loading.value = $fetch<Me>("/api/me")
+      loading.value = $fetch<Me | null>("/api/me")
         .then((value) => {
-          me.value = value;
+          me.value = value ?? null;
         })
         .catch(() => {
           me.value = null;

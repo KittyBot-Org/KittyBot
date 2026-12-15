@@ -1,0 +1,19 @@
+# KittyBot
+
+> KittyBot is a free, open source Discord bot for music, tags and moderation, with a website to control it.
+
+Music plays from YouTube, Spotify, SoundCloud, Apple Music, Deezer and more, with playlists and a web player. Server
+admins set the bot up with `/settings` in Discord or in the dashboard, which needs a Discord login.
+
+## Pages
+
+- [Commands](https://kittybot.de/commands): every command and what it does
+- [Status](https://kittybot.de/status): whether everything is working right now
+- [Privacy](https://kittybot.de/privacy): what KittyBot stores
+- [Invite](https://kittybot.de/invite): add KittyBot to a server
+
+## Optional
+
+- [Source code](https://github.com/KittyBot-Org/KittyBot)
+- [Status as JSON](https://kittybot.de/api/status)
+- [Commands as JSON](https://kittybot.de/api/commands)

@@ -27,7 +27,7 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.HandleFunc("POST /auth/logout", s.handleLogout)
 	s.registerDevRoutes(mux)
 
-	mux.HandleFunc("GET /api/me", s.requireLogin(s.handleMe))
+	mux.HandleFunc("GET /api/me", s.handleMe)
 	mux.HandleFunc("GET /api/me/library", s.requireLogin(s.handleLibrary))
 	mux.HandleFunc("GET /api/me/voice", s.requireLogin(s.handleVoiceGuilds))
 	mux.HandleFunc("POST /api/me/playlists", s.requireLogin(s.handleCreatePlaylist))

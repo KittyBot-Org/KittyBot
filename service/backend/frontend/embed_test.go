@@ -65,6 +65,13 @@ func TestHandlerCachingAndGzip(t *testing.T) {
 		t.Fatal("spa fallback did not serve index.html")
 	}
 
+	// Files that don't exist aren't pages.
+	for _, missing := range []string{"/robots.txt", "/_nuxt/old.js", "/.well-known/thing", "/fonts/nope.woff2"} {
+		if res := do(missing, nil); res.StatusCode != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", missing, res.StatusCode)
+		}
+	}
+
 	// Already-compressed formats are served as-is.
 	if res := do("/favicon.png", map[string]string{"Accept-Encoding": "gzip"}); res.Header.Get("Content-Encoding") != "" {
 		t.Fatal("png should not be gzipped")
