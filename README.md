@@ -1,4 +1,3 @@
-[![Go Report](https://goreportcard.com/badge/github.com/KittyBot-Org/KittyBot)](https://goreportcard.com/report/github.com/KittyBot-Org/KittyBot)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/KittyBot-Org/KittyBot)](https://golang.org/doc/devel/release.html)
 [![KittyBot License](https://img.shields.io/github/license/KittyBot-Org/KittyBot)](LICENSE)
 [![KittyBot Version](https://img.shields.io/github/v/tag/KittyBot-Org/KittyBot?label=release)](https://github.com/KittyBot-Org/KittyBot/releases/latest)
@@ -16,7 +15,11 @@ A cute Discord bot for music, tags and moderation, with a website to control it 
 - **Web player**: control the music from the browser.
 - **Tags**: save text snippets per server and publish them as commands.
 - **Moderation**: reports from members and AutoMod, with timeout, kick and ban right from the report.
-- **Server settings**: join and leave messages, DJ role, role saver, set up in `/settings` or on the website.
+- **DJ mode**: while a DJ is in the call, what others want to change becomes a proposal the DJ approves.
+- **Welcome messages**: greet members when they join and say goodbye when they leave.
+- **Role saver**: members get their roles back when they rejoin.
+
+Set it all up with `/settings` or on the website.
 
 [Invite KittyBot](https://kittybot.de/invite) · [Website](https://kittybot.de) · [Support server](https://discord.gg/sD3ABd5)
 
