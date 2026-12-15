@@ -3,12 +3,15 @@ package bot
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/topi314/tint"
+
+	"github.com/kittybot-org/kittybot/internal/cacheclient"
 )
 
 // aloneLeaveAfter is how long the bot stays in a voice channel with nobody to listen before it leaves.
@@ -69,19 +72,14 @@ func (b *Bot) checkAlone(guildID snowflake.ID) {
 	w.guilds[guildID] = state
 }
 
-// isAlone reports whether nobody but bots is in the channel with the bot. Members missing from the cache count as
-// people, so the bot rather stays than leaves someone.
+// isAlone reports whether nobody but bots is in the channel with the bot. The gateway knows who is in the channel; when
+// it can't tell, the bot isn't alone, so it rather stays than leaves someone.
 func (b *Bot) isAlone(guildID snowflake.ID, channelID snowflake.ID) bool {
-	for voiceState := range b.Discord.Caches.VoiceStates(guildID) {
-		if voiceState.UserID == b.Discord.ApplicationID || voiceState.ChannelID == nil || *voiceState.ChannelID != channelID {
-			continue
-		}
-		if member, ok := b.Discord.Caches.Member(guildID, voiceState.UserID); ok && member.User.Bot {
-			continue
-		}
+	members, ok := b.voiceMembers(guildID, channelID)
+	if !ok {
 		return false
 	}
-	return true
+	return !slices.ContainsFunc(members, func(member cacheclient.VoiceMember) bool { return !member.Member.User.Bot })
 }
 
 func (b *Bot) setAlonePaused(guildID snowflake.ID, paused bool) {
@@ -109,6 +107,14 @@ func (b *Bot) leaveAlone(guildID snowflake.ID, state *aloneGuild) {
 	}
 	delete(w.guilds, guildID)
 	w.mu.Unlock()
+
+	// Look again before leaving, in case someone's return was missed.
+	if botState, ok := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID); !ok || botState.ChannelID == nil || !b.isAlone(guildID, *botState.ChannelID) {
+		if state.paused {
+			b.setAlonePaused(guildID, false)
+		}
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
 	defer cancel()

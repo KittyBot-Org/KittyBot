@@ -70,12 +70,18 @@ func (b *Bot) listeners(guildID snowflake.ID) []cacheclient.VoiceMember {
 	if !ok || voiceState.ChannelID == nil {
 		return nil
 	}
+	listeners, _ := b.voiceMembers(guildID, *voiceState.ChannelID)
+	return listeners
+}
+
+// voiceMembers returns the members in a voice channel, and whether the gateway could tell. The voice states are only in
+// the gateway's cache, so Caches.VoiceStates is always empty here.
+func (b *Bot) voiceMembers(guildID snowflake.ID, channelID snowflake.ID) ([]cacheclient.VoiceMember, bool) {
 	members, ok := b.Discord.Caches.(voiceMemberCache)
 	if !ok {
-		return nil
+		return nil, false
 	}
-	listeners, _ := members.VoiceMembers(guildID, *voiceState.ChannelID)
-	return listeners
+	return members.VoiceMembers(guildID, channelID)
 }
 
 // MayControl reports whether the member may change the guild's player right away. DJs always may, and so does
