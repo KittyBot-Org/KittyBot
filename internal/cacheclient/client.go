@@ -140,6 +140,21 @@ func (c *Client) VoiceState(guildID snowflake.ID, userID snowflake.ID) (discord.
 	return state, true
 }
 
+// VoiceMember is a member in a voice channel, with their permissions there.
+type VoiceMember struct {
+	Member      discord.Member      `json:"member"`
+	Permissions discord.Permissions `json:"permissions"`
+}
+
+// VoiceMembers returns the members in a voice channel, which the bot uses to see whether a DJ listens.
+func (c *Client) VoiceMembers(guildID snowflake.ID, channelID snowflake.ID) ([]VoiceMember, bool) {
+	var members []VoiceMember
+	if !c.get(fmt.Sprintf("/api/guilds/%s/channels/%s/voice-members", guildID, channelID), &members) {
+		return nil, false
+	}
+	return members, true
+}
+
 func (c *Client) AddVoiceState(discord.VoiceState) {}
 
 func (c *Client) RemoveVoiceState(snowflake.ID, snowflake.ID) (discord.VoiceState, bool) {

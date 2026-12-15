@@ -73,6 +73,11 @@ func TestCacheHTTP(t *testing.T) {
 		t.Fatal("expected permissions")
 	}
 
+	members, ok := client.VoiceMembers(200, 100)
+	if !ok || len(members) != 1 || members[0].Member.User.ID != 300 || members[0].Permissions == 0 {
+		t.Fatalf("voice members = %#v, %t", members, ok)
+	}
+
 	response, err := http.Get(server.URL + "/api/guilds/200/channels/100")
 	if err != nil {
 		t.Fatal(err)

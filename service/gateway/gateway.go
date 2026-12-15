@@ -102,7 +102,9 @@ func (g *Gateway) Start() error {
 	}
 	concurrency := max(gatewayBot.SessionStartLimit.MaxConcurrency, 1)
 
-	intents := gateway.IntentGuilds | gateway.IntentGuildVoiceStates
+	// AutoMod execution events turn into reports. The intent isn't privileged, but Discord only sends them
+	// for guilds where the bot has Manage Server.
+	intents := gateway.IntentGuilds | gateway.IntentGuildVoiceStates | gateway.IntentAutoModerationExecution
 	if g.Config.Gateway.PrivilegedIntents {
 		intents |= gateway.IntentGuildMembers
 	} else {

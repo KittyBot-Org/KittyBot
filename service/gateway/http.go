@@ -7,6 +7,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/kittybot-org/kittybot/internal/cacheclient"
 	"github.com/topi314/tint"
 )
 
@@ -20,6 +21,7 @@ func (g *Gateway) routes() http.Handler {
 	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}", g.getGuildChannel)
 	mux.HandleFunc("GET /api/guilds/{id}/voice-states/{userId}", g.getVoiceState)
 	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}/permissions/{userId}", g.getPermissions)
+	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}/voice-members", g.getVoiceMembers)
 	return mux
 }
 
@@ -132,6 +134,38 @@ func (g *Gateway) getPermissions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]discord.Permissions{
 		"permissions": g.cache.MemberPermissionsInChannel(channel, member),
 	})
+}
+
+// getVoiceMembers lists the members in a voice channel with their permissions there.
+func (g *Gateway) getVoiceMembers(w http.ResponseWriter, r *http.Request) {
+	guildID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	channelID, ok := pathID(w, r, "channelId")
+	if !ok {
+		return
+	}
+	channel, found := g.cache.Channel(channelID)
+	if !found || channel.GuildID() != guildID {
+		http.NotFound(w, r)
+		return
+	}
+	members := make([]cacheclient.VoiceMember, 0)
+	for state := range g.cache.VoiceStates(guildID) {
+		if state.ChannelID == nil || *state.ChannelID != channelID {
+			continue
+		}
+		member, found := g.member(guildID, state.UserID)
+		if !found {
+			continue
+		}
+		members = append(members, cacheclient.VoiceMember{
+			Member:      member,
+			Permissions: g.cache.MemberPermissionsInChannel(channel, member),
+		})
+	}
+	writeJSON(w, members)
 }
 
 func (g *Gateway) member(guildID snowflake.ID, userID snowflake.ID) (discord.Member, bool) {

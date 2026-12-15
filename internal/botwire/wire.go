@@ -1,0 +1,263 @@
+// Package botwire holds the NATS subjects and messages the backend uses to talk to the bot.
+// The bot owns the Lavalink players, so everything about music goes through it.
+package botwire
+
+import (
+	"time"
+
+	"github.com/disgoorg/disgolink/v4/lavalink"
+	"github.com/disgoorg/lavasrc-plugin"
+	"github.com/disgoorg/snowflake/v2"
+)
+
+const (
+	// SubjectStats is a request/reply for the bot's numbers, like how many players are playing.
+	SubjectStats = "kittybot.bot.stats"
+	// SubjectPlayerGet is a request/reply for a guild's player.
+	SubjectPlayerGet = "kittybot.bot.player.get"
+	// SubjectPlayerCommand is a request/reply that changes a guild's player.
+	SubjectPlayerCommand = "kittybot.bot.player.command"
+	// SubjectPlayerSearch is a request/reply that loads tracks without playing them.
+	SubjectPlayerSearch = "kittybot.bot.player.search"
+	// SubjectPlayerWatch is published by the backend while someone watches a guild's player,
+	// so the bot only builds player events for guilds someone looks at.
+	SubjectPlayerWatch = "kittybot.bot.player.watch"
+	// subjectPlayerEvents is the prefix of the subject the bot publishes a guild's player on when it changes.
+	subjectPlayerEvents = "kittybot.bot.player.events."
+)
+
+// PlayerEventsSubject is the subject the bot publishes the guild's Player on whenever it changes.
+func PlayerEventsSubject(guildID snowflake.ID) string {
+	return subjectPlayerEvents + guildID.String()
+}
+
+// WatchInterval is how often the backend republishes a PlayerWatch while someone watches.
+// The bot stops publishing a guild's events after missing two of them.
+const WatchInterval = 30 * time.Second
+
+// StatsRequest asks for the bot's numbers. With Guilds set, it also returns the players of all guilds.
+type StatsRequest struct {
+	Guilds bool `json:"guilds,omitempty"`
+}
+
+type StatsResponse struct {
+	// Players counts the players that are playing a track.
+	Players  int           `json:"players"`
+	Commands int           `json:"commands"`
+	Version  string        `json:"version"`
+	Commit   string        `json:"commit"`
+	Started  time.Time     `json:"started"`
+	Guilds   []GuildPlayer `json:"guilds,omitempty"`
+}
+
+// GuildPlayer sums up one guild's player for the dev page.
+type GuildPlayer struct {
+	GuildID     snowflake.ID `json:"guild_id"`
+	Playing     bool         `json:"playing"`
+	QueueSize   int          `json:"queue_size"`
+	HistorySize int          `json:"history_size"`
+}
+
+// PlayerWatch is published while someone watches the guild's player.
+type PlayerWatch struct {
+	GuildID snowflake.ID `json:"guild_id"`
+}
+
+// PlayerRequest asks for a guild's player. With UserID set, the response says whether that user is a DJ.
+type PlayerRequest struct {
+	GuildID snowflake.ID `json:"guild_id"`
+	UserID  snowflake.ID `json:"user_id,omitempty"`
+}
+
+// Player is a guild's player as the website shows it.
+type Player struct {
+	GuildID snowflake.ID `json:"guild_id"`
+	// Active is false when the bot has no player in the guild; the other fields are then empty.
+	Active         bool          `json:"active"`
+	VoiceChannelID *snowflake.ID `json:"voice_channel_id"`
+	Track          *Track        `json:"track"`
+	// Position is how far into Track the player was at PositionAt, in milliseconds.
+	Position   int64     `json:"position"`
+	PositionAt time.Time `json:"position_at"`
+	Paused     bool      `json:"paused"`
+	Volume     int       `json:"volume"`
+	// QueueType is normal, repeat_track or repeat_queue.
+	QueueType string  `json:"queue_type"`
+	Queue     []Track `json:"queue"`
+	History   []Track `json:"history"`
+	// DJ is the guild's DJ mode, nil when the guild has no DJ role.
+	DJ *DJMode `json:"dj"`
+}
+
+// DJMode is how the guild's DJ role works right now.
+type DJMode struct {
+	// Enabled is whether DJ mode is on; DJs turn it off and on.
+	Enabled bool `json:"enabled"`
+	// Active is whether DJ mode applies right now: it is on and a DJ is in the bot's voice channel.
+	// While it applies, what non-DJs do to the music becomes a Proposal a DJ approves or denies.
+	Active    bool       `json:"active"`
+	Proposals []Proposal `json:"proposals"`
+}
+
+// Proposal is something a non-DJ wants to do to the music, waiting for a DJ.
+type Proposal struct {
+	ID     string       `json:"id"`
+	UserID snowflake.ID `json:"user_id"`
+	Action PlayerAction `json:"action"`
+	// Description says what happens if a DJ approves, like "skip Never Gonna Give You Up".
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// Track is a song of a player. Encoded is only set where it is needed to play it, like search results.
+type Track struct {
+	Encoded     string       `json:"encoded,omitempty"`
+	Title       string       `json:"title"`
+	Author      string       `json:"author"`
+	URI         string       `json:"uri,omitempty"`
+	ArtworkURL  string       `json:"artwork_url,omitempty"`
+	SourceName  string       `json:"source_name"`
+	Length      int64        `json:"length"`
+	IsStream    bool         `json:"is_stream"`
+	RequesterID snowflake.ID `json:"requester_id,omitempty"`
+	ISRC        string       `json:"isrc,omitempty"`
+
+	// What LavaSrc knows on top, for Spotify, Apple Music, Deezer and the like. Empty for other sources.
+	AlbumName        string `json:"album_name,omitempty"`
+	AlbumURL         string `json:"album_url,omitempty"`
+	ArtistURL        string `json:"artist_url,omitempty"`
+	ArtistArtworkURL string `json:"artist_artwork_url,omitempty"`
+	PreviewURL       string `json:"preview_url,omitempty"`
+}
+
+// NewTrack describes a Lavalink track for the website, with what LavaSrc adds when it loaded the track.
+func NewTrack(track lavalink.Track) Track {
+	var info lavasrc.TrackInfo
+	_ = track.PluginInfo.Unmarshal(&info)
+	wire := Track{
+		Title:            track.Info.Title,
+		Author:           track.Info.Author,
+		SourceName:       track.Info.SourceName,
+		Length:           track.Info.Length.Milliseconds(),
+		IsStream:         track.Info.IsStream,
+		AlbumName:        info.AlbumName,
+		AlbumURL:         info.AlbumURL,
+		ArtistURL:        info.ArtistURL,
+		ArtistArtworkURL: info.ArtistArtworkURL,
+		PreviewURL:       info.PreviewURL,
+	}
+	if track.Info.URI != nil {
+		wire.URI = *track.Info.URI
+	}
+	if track.Info.ArtworkURL != nil {
+		wire.ArtworkURL = *track.Info.ArtworkURL
+	}
+	if track.Info.ISRC != nil {
+		wire.ISRC = *track.Info.ISRC
+	}
+	return wire
+}
+
+// PlayerAction is what a PlayerCommand does.
+type PlayerAction string
+
+const (
+	// ActionPlay queues Query, or the tracks in Encoded, joining the user's voice channel if needed.
+	ActionPlay     PlayerAction = "play"
+	ActionPause    PlayerAction = "pause"
+	ActionResume   PlayerAction = "resume"
+	ActionStop     PlayerAction = "stop"
+	ActionNext     PlayerAction = "next"
+	ActionPrevious PlayerAction = "previous"
+	// ActionSeek seeks to Position.
+	ActionSeek PlayerAction = "seek"
+	// ActionVolume sets Volume.
+	ActionVolume PlayerAction = "volume"
+	// ActionQueueRemove removes the queue track at Index, or the ones at Indices.
+	ActionQueueRemove PlayerAction = "queue_remove"
+	// ActionQueueMove moves the queue track at Index to To.
+	ActionQueueMove PlayerAction = "queue_move"
+	// ActionQueueJump plays the queue track at Index right away, skipping the ones before it.
+	ActionQueueJump    PlayerAction = "queue_jump"
+	ActionQueueShuffle PlayerAction = "queue_shuffle"
+	ActionQueueClear   PlayerAction = "queue_clear"
+	// ActionQueueType sets QueueType.
+	ActionQueueType    PlayerAction = "queue_type"
+	ActionHistoryClear PlayerAction = "history_clear"
+	// ActionLike adds the playing track to the user's liked songs.
+	ActionLike PlayerAction = "like"
+	// ActionProposalApprove runs the Proposal a non-DJ made. Only DJs may.
+	ActionProposalApprove PlayerAction = "proposal_approve"
+	// ActionProposalDeny drops the Proposal a non-DJ made. Only DJs may.
+	ActionProposalDeny PlayerAction = "proposal_deny"
+	// ActionDJMode turns the guild's DJ mode on or off, as Enabled says. Only DJs may.
+	ActionDJMode PlayerAction = "dj_mode"
+)
+
+// PlayerCommand changes a guild's player on behalf of UserID, with the same checks as the slash commands.
+type PlayerCommand struct {
+	GuildID snowflake.ID `json:"guild_id"`
+	UserID  snowflake.ID `json:"user_id"`
+	Action  PlayerAction `json:"action"`
+
+	Query     string   `json:"query,omitempty"`
+	Encoded   []string `json:"encoded,omitempty"`
+	Position  int64    `json:"position,omitempty"`
+	Volume    int      `json:"volume,omitempty"`
+	Index     int      `json:"index,omitempty"`
+	Indices   []int    `json:"indices,omitempty"`
+	To        int      `json:"to,omitempty"`
+	QueueType string   `json:"queue_type,omitempty"`
+	Proposal  string   `json:"proposal,omitempty"`
+	Enabled   bool     `json:"enabled,omitempty"`
+}
+
+// ErrorCode says why a request failed, so the backend can pick an HTTP status.
+type ErrorCode string
+
+const (
+	ErrorBadRequest ErrorCode = "bad_request"
+	// ErrorNoPlayer means the guild has no player to change.
+	ErrorNoPlayer ErrorCode = "no_player"
+	// ErrorNotInVoice means the user has to join a voice channel first.
+	ErrorNotInVoice ErrorCode = "not_in_voice"
+	// ErrorForbidden means the user isn't a DJ, or the bot lacks permissions.
+	ErrorForbidden ErrorCode = "forbidden"
+	ErrorNotFound  ErrorCode = "not_found"
+	ErrorFailed    ErrorCode = "failed"
+)
+
+// Error is a failed request, with a message to show the user.
+type Error struct {
+	Code    ErrorCode `json:"code"`
+	Message string    `json:"message"`
+}
+
+func (e *Error) Error() string {
+	return e.Message
+}
+
+// PlayerResponse answers a PlayerRequest or a PlayerCommand.
+type PlayerResponse struct {
+	Error *Error `json:"error,omitempty"`
+	// Message describes what the command did, like "Added 3 songs to the queue".
+	Message string  `json:"message,omitempty"`
+	Player  *Player `json:"player,omitempty"`
+	// ViewerDJ is whether the user of the request is a DJ in the guild, so the website shows them the proposals.
+	ViewerDJ bool `json:"viewer_dj,omitempty"`
+}
+
+// SearchRequest loads tracks for Query. Source is a Lavalink search prefix like ytsearch, used when Query isn't a URL.
+type SearchRequest struct {
+	GuildID snowflake.ID `json:"guild_id"`
+	Query   string       `json:"query"`
+	Source  string       `json:"source,omitempty"`
+}
+
+type SearchResponse struct {
+	Error *Error `json:"error,omitempty"`
+	// Playlist is the name of the playlist, album or artist Query loaded, if it loaded one.
+	Playlist string  `json:"playlist,omitempty"`
+	Tracks   []Track `json:"tracks"`
+}
