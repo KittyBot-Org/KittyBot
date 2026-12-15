@@ -13,15 +13,21 @@ no_color = false
 # endpoint = 'localhost:4318'
 # insecure = true
 
-[bot]
-sync_commands = true
-guild_ids = []
-# rest_url = 'http://localhost:7979/api/v10'
-token = '...'
-secret = '...'
+[backend]
+host = '0.0.0.0'
+port = 8080
+# Where users reach the website. Add <public_url>/auth/callback as an OAuth2 redirect in the Discord developer portal.
+public_url = 'https://kittybot.de'
+# Developers see and manage every guild the bot is in, and the dev page.
 dev_ids = [123456789]
 nats_url = 'nats://127.0.0.1:4222'
 cache_url = 'http://127.0.0.1:8081'
+
+[discord]
+# rest_url = 'http://localhost:7979/api/v10'
+token = '...'
+# The application's OAuth2 client secret, for logging in with Discord.
+secret = '...'
 
 [database]
 host = 'localhost'
@@ -31,24 +37,14 @@ password = '...'
 database = 'kittybot'
 ssl_mode = 'disable'
 
-[dashboard]
-host = '0.0.0.0'
-port = 8080
-origin_url = 'https://kittybot.de'
-redirect_url = 'https://kittybot.de/login'
-signing_key = 'change-me-to-a-long-random-string'
-hastebin_url = 'https://hastebin.com'
+[links]
 support_invite = 'https://discord.gg/sD3ABd5'
-bot_invite_url = 'https://discord.com/oauth2/authorize?client_id=0&scope=bot+applications.commands'
-privacy_url = 'https://kittybot.de/privacy'
+# Leave empty to build the invite link from the application id.
+bot_invite_url = ''
 vote_url = 'https://top.gg/bot/0/vote'
+source_url = 'https://github.com/KittyBot-Org/KittyBot'
+
 # Authorization header each bot list sends with its vote webhook to /webhooks/votes/<name>. Bot lists without a token are refused.
-# [dashboard.vote_tokens]
+[votes.tokens]
 # top_gg = ''
 # discord_bot_list_com = ''
-
-[[nodes]]
-name = 'node1'
-address = 'localhost:2333'
-password = '...'
-secure = false

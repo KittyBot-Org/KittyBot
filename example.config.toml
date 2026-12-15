@@ -1,0 +1,44 @@
+[log]
+level = 'info'
+format = 'text'
+add_source = true
+no_color = false
+
+[otel]
+# instance_id = '1'
+# [otel.trace]
+# endpoint = 'localhost:4318'
+# insecure = true
+# [otel.metrics]
+# endpoint = 'localhost:4318'
+# insecure = true
+
+[bot]
+sync_commands = true
+guild_ids = []
+# rest_url = 'http://localhost:7979/api/v10'
+token = '...'
+nats_url = 'nats://127.0.0.1:4222'
+cache_url = 'http://127.0.0.1:8081'
+
+[database]
+host = 'localhost'
+port = 5432
+username = 'kittybot'
+password = '...'
+database = 'kittybot'
+ssl_mode = 'disable'
+
+# Links the commands send. The website itself runs in the backend service, see example.config.backend.toml.
+[links]
+website_url = 'https://kittybot.de'
+support_invite = 'https://discord.gg/sD3ABd5'
+privacy_url = 'https://kittybot.de/privacy'
+vote_url = 'https://top.gg/bot/0/vote'
+hastebin_url = 'https://hastebin.com'
+
+[[nodes]]
+name = 'node1'
+address = 'localhost:2333'
+password = '...'
+secure = false

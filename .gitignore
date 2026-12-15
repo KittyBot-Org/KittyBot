@@ -3,3 +3,7 @@ config.toml
 config.gateway.toml
 go.work
 go.work.sum
+config.backend.toml
+config.json
+config2.json
+.claude/

@@ -7,4 +7,67 @@
 
 [![Website Banner](.github/banner.png)](https://kittybot.de)
 
-Fresh Golang rewrite of the [KittyBot](https://github.com/KittyBot-Org/KittyBot) project.
+# KittyBot
+
+A cute Discord bot for music, tags and moderation, with a website to control it all.
+
+- **Music**: play from YouTube, Spotify, SoundCloud, Apple Music, Deezer and more; queue, history, liked songs and
+  playlists you can share by link or with a server.
+- **Web player**: control the music from the browser.
+- **Tags**: save text snippets per server and publish them as commands.
+- **Moderation**: reports from members and AutoMod, with timeout, kick and ban right from the report.
+- **Server settings**: join and leave messages, DJ role, role saver, set up in `/settings` or on the website.
+
+[Invite KittyBot](https://kittybot.de/invite) · [Website](https://kittybot.de) · [Support server](https://discord.gg/sD3ABd5)
+
+## Services
+
+KittyBot runs as three services, which talk over [NATS](https://nats.io):
+
+| Service   | Command       | Config                        | What it does                                                                |
+|-----------|---------------|-------------------------------|-----------------------------------------------------------------------------|
+| `gateway` | `cmd/gateway` | `example.config.gateway.toml` | Holds the Discord gateway connections and the cache, served over HTTP.      |
+| `bot`     | `cmd/bot`     | `example.config.toml`         | Handles commands and events, and owns the music players.                    |
+| `backend` | `cmd/backend` | `example.config.backend.toml` | Serves the website and its API; asks the bot over NATS about the music.     |
+
+They need [PostgreSQL](https://www.postgresql.org), NATS, and [Lavalink](https://lavalink.dev) with the
+[LavaQueue](https://github.com/topi314/LavaQueue) and [LavaSrc](https://github.com/topi314/LavaSrc) plugins.
+The bot and the backend share the database and run its migrations on start.
+
+## Running it
+
+Copy each example config without the `example.` prefix, fill it in, and start the services in this order:
+
+```sh
+go run ./cmd/gateway
+go run ./cmd/bot
+go run ./cmd/backend
+```
+
+Each also takes `-config <path>`. Docker images for all three are built by the [Docker workflow](.github/workflows/docker.yml).
+
+## Website
+
+The website is a [Nuxt](https://nuxt.com) app with [Nuxt UI](https://ui.nuxt.com) in `service/backend/frontend`,
+built as a static single page app and embedded into the backend binary:
+
+```sh
+cd service/backend/frontend && npm ci && npm run embed
+go build ./cmd/backend
+```
+
+While working on it, run the backend with the `dev` tag and the Nuxt dev server next to it:
+
+```sh
+go run -tags dev ./cmd/backend
+cd service/backend/frontend && npm run dev
+```
+
+The dev build serves only the API and adds a login without Discord (`/auth/dev-login`, from localhost, for
+`backend.dev_ids`). The Nuxt dev server forwards the API to `http://127.0.0.1:8080`, or to `KITTYBOT_BACKEND_URL`.
+To log in with Discord, add `<backend.public_url>/auth/callback` as an OAuth2 redirect of the application.
+
+## Database
+
+Queries live in `internal/db/queries` and are generated with [sqlc](https://sqlc.dev) (`sqlc generate`);
+migrations are in `internal/db/migrations`.
