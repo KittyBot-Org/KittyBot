@@ -3,6 +3,12 @@
 **/*.md
 **/*_test.go
 config.toml
-config.example.toml
+example.config.toml
 config.gateway.toml
-config.gateway.example.toml
+example.config.gateway.toml
+config.backend.toml
+example.config.backend.toml
+service/backend/frontend/node_modules
+service/backend/frontend/.nuxt
+service/backend/frontend/.output
+service/backend/frontend/dist

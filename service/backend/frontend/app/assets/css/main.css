@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+@font-face {
+  font-family: "Quicksand";
+  src: url("/fonts/Quicksand-Medium.ttf") format("truetype");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Bungee";
+  src: url("/fonts/Bungee-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@theme static {
+  --font-sans: "Quicksand", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bungee", "Quicksand", ui-sans-serif, sans-serif;
+
+  /* KittyBot's purple, #5c5fea, as a palette. */
+  --color-kitty-50: #eef0fe;
+  --color-kitty-100: #e0e3fd;
+  --color-kitty-200: #c7cbfb;
+  --color-kitty-300: #a5a9f7;
+  --color-kitty-400: #8285f1;
+  --color-kitty-500: #5c5fea;
+  --color-kitty-600: #4d48dd;
+  --color-kitty-700: #413ac3;
+  --color-kitty-800: #36329e;
+  --color-kitty-900: #30307d;
+  --color-kitty-950: #1d1c49;
+}
+
+/* The old website's near-black background. */
+.dark {
+  --ui-bg: #121212;
+  --ui-bg-muted: #181818;
+  --ui-bg-elevated: #1e1e1e;
+  --ui-bg-accented: #2a2a2a;
+}
+
+/* Tailwind 4 gives buttons the default arrow cursor; show the hand on everything clickable, and the "not allowed"
+   cursor on what is disabled. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  [role="switch"]:not(:disabled),
+  [role="slider"],
+  summary,
+  label[for],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"],
+  fieldset:disabled button {
+    cursor: not-allowed;
+  }
+}

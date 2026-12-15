@@ -1,0 +1,61 @@
+// The website is a static single page app: `nuxt generate` builds it into .output/public,
+// which the Go backend embeds and serves next to its API (see embed.go).
+const backend = process.env.KITTYBOT_BACKEND_URL || "http://127.0.0.1:8080";
+
+export default defineNuxtConfig({
+  ssr: false,
+  compatibilityDate: "2026-01-01",
+  modules: ["@nuxt/ui"],
+  css: ["~/assets/css/main.css"],
+  devtools: { enabled: false },
+  ui: {
+    // The fonts ship in public/fonts, so builds don't download any.
+    fonts: false,
+  },
+  icon: {
+    // There is no Nitro server in a static build to serve icons from, so bundle the used ones. The dev server has one,
+    // which serves icons as they are first used, so new icons show up without a restart.
+    provider: process.env.NODE_ENV === "development" ? "server" : "none",
+    // Off /api, which the dev server forwards to the backend.
+    localApiEndpoint: "/_nuxt_icon",
+    clientBundle: {
+      // Also scan TypeScript, where icon names like the music services' logos live in tables.
+      scan: { globInclude: ["**/*.{vue,ts}"], globExclude: ["node_modules", ".nuxt", ".output", "dist"] },
+      sizeLimitKb: 1024,
+    },
+  },
+  colorMode: {
+    preference: "dark",
+  },
+  nitro: {
+    preset: "static",
+  },
+  app: {
+    head: {
+      title: "KittyBot",
+      htmlAttrs: { lang: "en" },
+      meta: [
+        { name: "viewport", content: "width=device-width, initial-scale=1" },
+        { name: "description", content: "KittyBot is a free Discord bot with music, tags, moderation and more." },
+        { name: "theme-color", content: "#5c5fea" },
+        { property: "og:title", content: "KittyBot" },
+        { property: "og:description", content: "A free Discord bot with music, tags, moderation and more." },
+        { property: "og:image", content: "/SocialMediaPreview.png" },
+        { name: "twitter:card", content: "summary_large_image" },
+      ],
+      link: [{ rel: "icon", type: "image/png", href: "/favicon.png" }],
+    },
+  },
+  vite: {
+    server: {
+      // `npm run dev` talks to the Go backend for everything that isn't the website.
+      proxy: {
+        "/api": { target: backend, changeOrigin: false },
+        "/auth": { target: backend, changeOrigin: false },
+        "/invite": { target: backend, changeOrigin: false },
+        "/support": { target: backend, changeOrigin: false },
+        "/webhooks": { target: backend, changeOrigin: false },
+      },
+    },
+  },
+});

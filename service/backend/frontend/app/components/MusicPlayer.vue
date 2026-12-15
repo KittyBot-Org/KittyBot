@@ -1,0 +1,572 @@
+<script setup lang="ts">
+import type { Selection } from "~/composables/useSelection";
+import type { Library, LibraryPlaylist, Proposal, QueueType, SearchResult, SharedPlaylist, Track } from "~/utils/types";
+
+const guild = useGuild();
+const guildID = computed(() => guild.value.id);
+const { view, position, connected, error, pending, command } = usePlayer(guildID);
+
+const player = computed(() => view.value?.player ?? null);
+const track = computed(() => player.value?.track ?? null);
+const active = computed(() => !!player.value?.active);
+const inVoice = computed(() => !!view.value?.user_voice_channel_id);
+// The user has to be in the bot's voice channel to control it, like with the slash commands.
+const inBotChannel = computed(() => !player.value?.voice_channel_id || player.value.voice_channel_id === view.value?.user_voice_channel_id);
+const botChannelName = computed(() => (player.value?.voice_channel_id ? view.value?.channels[player.value.voice_channel_id] : undefined));
+const userChannelName = computed(() => (view.value?.user_voice_channel_id ? view.value?.channels[view.value.user_voice_channel_id] : undefined));
+
+function requester(item: Track) {
+  return item.requester_id ? view.value?.users[item.requester_id] : undefined;
+}
+
+// DJ mode: while a DJ listens, what non-DJs do to the music becomes a proposal, which DJs approve or deny here.
+const dj = computed(() => player.value?.dj ?? null);
+const isDJ = computed(() => !!view.value?.viewer_dj);
+const proposals = computed(() => dj.value?.proposals ?? []);
+const djStatus = computed(() => {
+  if (!dj.value?.enabled) {
+    return "DJ mode is off, everyone can control the music.";
+  }
+  if (!dj.value.active) {
+    return "DJ mode is on. It applies while a DJ is in the voice channel.";
+  }
+  return isDJ.value ? "You're listening as a DJ, so what others do to the music needs a DJ's approval." : "A DJ is listening, so what you do to the music is sent to them to approve.";
+});
+function proposer(proposal: Proposal) {
+  return view.value?.users[proposal.user_id];
+}
+
+// Seeking and the volume follow the slider while it is dragged, and are sent when it is let go.
+const seeking = ref<number | null>(null);
+const shownPosition = computed(() => seeking.value ?? position.value);
+async function seek(value: number | undefined) {
+  if (value === undefined) {
+    return;
+  }
+  await command("seek", { position: Math.round(value) });
+  seeking.value = null;
+}
+
+const volume = ref<number | null>(null);
+const shownVolume = computed(() => volume.value ?? player.value?.volume ?? 100);
+async function setVolume(value: number | undefined) {
+  if (value === undefined) {
+    return;
+  }
+  await command("volume", { volume: value });
+  volume.value = null;
+}
+
+const queueTypes: { value: QueueType; icon: string; label: string }[] = [
+  { value: "normal", icon: "i-lucide-repeat", label: "Repeat off" },
+  { value: "repeat_queue", icon: "i-lucide-repeat", label: "Repeat queue" },
+  { value: "repeat_track", icon: "i-lucide-repeat-1", label: "Repeat song" },
+];
+const queueType = computed(() => queueTypes.find((type) => type.value === player.value?.queue_type) ?? queueTypes[0]!);
+function cycleQueueType() {
+  const index = queueTypes.findIndex((type) => type.value === queueType.value.value);
+  command("queue_type", { queue_type: queueTypes[(index + 1) % queueTypes.length]!.value });
+}
+
+// Search and the library both add to the queue.
+const tab = ref("search");
+const tabs = [
+  { label: "Search", value: "search", icon: "i-lucide-search" },
+  { label: "Your library", value: "library", icon: "i-lucide-library" },
+];
+const query = ref("");
+// The search source sticks between visits.
+const source = useCookie("player-search-source", { default: () => "ytsearch", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+const sources = [
+  { label: "YouTube", value: "ytsearch" },
+  { label: "YouTube Music", value: "ytmsearch" },
+  { label: "SoundCloud", value: "scsearch" },
+  { label: "Spotify", value: "spsearch" },
+  { label: "Apple Music", value: "amsearch" },
+  { label: "Deezer", value: "dzsearch" },
+];
+const results = ref<SearchResult | null>(null);
+const searching = ref(false);
+const { run } = useApiAction();
+
+const isURL = computed(() => /^https?:\/\//i.test(query.value.trim()));
+
+async function search() {
+  const q = query.value.trim();
+  if (!q) {
+    return;
+  }
+  searching.value = true;
+  results.value = (await run(() => $fetch<SearchResult>(`/api/guilds/${guildID.value}/player/search`, { query: { q, source: source.value } }))) ?? null;
+  searching.value = false;
+}
+
+function play(tracks: Track[]) {
+  return command("play", { encoded: tracks.map((item) => item.encoded).filter(Boolean) });
+}
+
+function playQuery(value: string) {
+  return command("play", { query: value });
+}
+
+const { data: library, status: libraryStatus } = useFetch<Library>("/api/me/library", { lazy: true, server: false, immediate: false, key: "library" });
+const libraryLoaded = ref(false);
+// The playlists others shared with this server, shown next to the user's own.
+const { data: serverPlaylists, execute: loadServerPlaylists } = useFetch<SharedPlaylist[]>(() => `/api/guilds/${guildID.value}/playlists`, {
+  lazy: true,
+  server: false,
+  immediate: false,
+  key: `server-playlists-${guildID.value}`,
+});
+function loadLibrary() {
+  if (!libraryLoaded.value) {
+    libraryLoaded.value = true;
+    refreshNuxtData("library");
+    loadServerPlaylists();
+  }
+}
+watch(tab, (value) => value === "library" && loadLibrary());
+
+// Playlists are made here from a name, or from the playing song or the whole queue. The songs come with their
+// encoded track from the player, which is what plays them later.
+const playlists = useApiAction();
+const playlistDialog = reactive({ open: false, title: "", name: "", tracks: [] as Track[] });
+
+function askPlaylistName(title: string, tracks: Track[] = []) {
+  Object.assign(playlistDialog, { open: true, title, name: "", tracks });
+}
+
+async function createPlaylist() {
+  const name = playlistDialog.name.trim();
+  if (!name) return;
+  const songs = playlistDialog.tracks.length ? ` with ${playlistDialog.tracks.length} ${playlistDialog.tracks.length === 1 ? "song" : "songs"}` : "";
+  const created = await playlists.run(
+    () => $fetch<LibraryPlaylist>("/api/me/playlists", { method: "POST", body: { name, tracks: playlistDialog.tracks } }),
+    `Created playlist ${name}${songs}`,
+  );
+  if (created) {
+    playlistDialog.open = false;
+    libraryLoaded.value = true;
+    await refreshNuxtData("library");
+  }
+}
+
+async function addToPlaylist(playlist: LibraryPlaylist, tracks: Track[]) {
+  const added = await playlists.run(
+    () => $fetch(`/api/me/playlists/${playlist.id}/tracks`, { method: "POST", body: { tracks } }),
+    `Added ${tracks.length === 1 ? tracks[0]!.title : `${tracks.length} songs`} to ${playlist.name}`,
+  );
+  if (added) await refreshNuxtData("library");
+}
+
+// playlistMenu is the menu of a playlist button: the user's playlists to add tracks to, and a new one with them.
+function playlistMenu(tracks: Track[]) {
+  const songs = tracks.filter((item) => item.encoded);
+  const title = songs.length === 1 ? "New playlist with this song" : `New playlist with ${songs.length} songs`;
+  return [
+    (library.value?.playlists ?? []).map((playlist) => ({ label: playlist.name, icon: "i-lucide-list-music", onSelect: () => addToPlaylist(playlist, songs) })),
+    [{ label: "New playlist…", icon: "i-lucide-list-plus", onSelect: () => askPlaylistName(title, songs) }],
+  ];
+}
+const addToPlaylistItems = computed(() => (track.value ? playlistMenu([track.value]) : []));
+
+// The playlist open in the editor; editingShared is set for one shared with the server, which opens read-only.
+const editing = ref<{ id: number; name: string } | null>(null);
+const editingShared = ref(false);
+const editorOpen = ref(false);
+function editPlaylist(playlist: { id: number; name: string }, shared = false) {
+  editing.value = playlist;
+  editingShared.value = shared;
+  editorOpen.value = true;
+}
+// Several songs can be selected in each list, to queue, save or remove them together.
+const queueSelection = useSelection(() => player.value?.queue ?? []);
+const historySelection = useSelection(() => player.value?.history ?? []);
+const resultSelection = useSelection(() => results.value?.tracks ?? []);
+
+async function removeSelected() {
+  // Everything selected is the same as clearing the queue, in one step.
+  if (queueSelection.allSelected.value) {
+    await command("queue_clear");
+  } else {
+    await command("queue_remove", { indices: queueSelection.selected.value });
+  }
+}
+
+async function queueSelected(selection: Selection) {
+  await play(selection.tracks.value);
+  selection.clear();
+}
+
+// The user's own shared playlists are in their list already.
+const { me } = useAuth();
+const othersPlaylists = computed(() => (serverPlaylists.value ?? []).filter((playlist) => playlist.owner.id !== me.value?.user.id));
+const songCount = (count: number) => `${count} ${count === 1 ? "song" : "songs"}`;
+const canModerate = computed(() => guild.value.access === "moderator" || guild.value.access === "admin");
+
+function playlistsChanged() {
+  refreshNuxtData("library");
+  loadServerPlaylists();
+}
+
+async function removeLiked(id: number, title: string) {
+  if ((await playlists.run(() => $fetch(`/api/me/liked/${id}`, { method: "DELETE" }), `Removed ${title} from your liked songs`)) !== undefined) {
+    await refreshNuxtData("library");
+  }
+}
+
+</script>
+
+<template>
+  <div class="space-y-6">
+    <div class="flex items-center justify-between gap-3">
+      <h1 class="text-2xl font-semibold">Music player</h1>
+      <UBadge v-if="error" color="warning" variant="subtle" icon="i-lucide-wifi-off" :label="error" />
+      <UBadge v-else-if="connected" color="success" variant="subtle" icon="i-lucide-radio" label="Live" />
+    </div>
+
+    <div v-if="!view" class="space-y-4">
+      <USkeleton class="h-40 w-full" />
+      <USkeleton class="h-64 w-full" />
+    </div>
+    <template v-else>
+      <UAlert v-if="!inVoice" color="neutral" variant="subtle" icon="i-lucide-headphones" title="Join a voice channel" description="Join a voice channel in this server, then you can play music there from here." />
+      <UAlert
+        v-else-if="active && !inBotChannel"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        title="KittyBot is playing in another channel"
+        :description="`Join ${botChannelName ?? 'its voice channel'} to control the music.`"
+      />
+
+      <!-- On wide screens the player and search sit on the left, the queue and history beside them. -->
+      <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div class="flex min-w-0 flex-col gap-6">
+          <UCard>
+            <div v-if="track" class="flex flex-col gap-5 sm:flex-row">
+              <img v-if="track.artwork_url" :src="track.artwork_url" alt="" class="size-40 shrink-0 self-center rounded-lg object-cover shadow-lg" referrerpolicy="no-referrer" />
+              <div v-else class="flex size-40 shrink-0 items-center justify-center self-center rounded-lg bg-elevated">
+                <UIcon name="i-lucide-disc-3" class="size-16 text-dimmed" />
+              </div>
+              <div class="flex min-w-0 flex-1 flex-col justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-xs uppercase tracking-wide text-dimmed">
+                    {{ player?.paused ? "Paused" : "Now playing" }}<template v-if="botChannelName ?? userChannelName"> in {{ botChannelName ?? userChannelName }}</template>
+                  </p>
+                  <a v-if="track.uri" :href="track.uri" target="_blank" rel="noopener" class="block truncate text-xl font-semibold hover:underline">{{ track.title }}</a>
+                  <p v-else class="truncate text-xl font-semibold">{{ track.title }}</p>
+                  <p class="flex min-w-0 items-center gap-2 text-muted">
+                    <img v-if="track.artist_artwork_url" :src="track.artist_artwork_url" alt="" class="size-5 shrink-0 rounded-full object-cover" referrerpolicy="no-referrer" />
+                    <span class="truncate">
+                      <a v-if="track.artist_url" :href="track.artist_url" target="_blank" rel="noopener" class="hover:underline">{{ track.author }}</a>
+                      <template v-else>{{ track.author }}</template>
+                      <template v-if="requester(track)"> · added by {{ requester(track)!.name }}</template>
+                    </span>
+                  </p>
+                  <p v-if="track.album_name" class="flex min-w-0 items-center gap-1.5 text-sm text-muted">
+                    <UIcon name="i-lucide-disc-album" class="size-4 shrink-0" />
+                    <a v-if="track.album_url" :href="track.album_url" target="_blank" rel="noopener" class="truncate hover:underline">{{ track.album_name }}</a>
+                    <span v-else class="truncate">{{ track.album_name }}</span>
+                  </p>
+                  <div class="mt-2 flex flex-wrap items-center gap-2">
+                    <UButton v-if="track.uri" :to="track.uri" target="_blank" size="xs" color="neutral" variant="subtle" :label="`Open on ${sourceName(track.source_name)}`" :style="sourceButtonStyle(track.source_name)">
+                      <template #leading><SourceIcon :source="track.source_name" class="size-4" /></template>
+                    </UButton>
+                    <UBadge v-else color="neutral" variant="subtle" :label="sourceName(track.source_name)">
+                      <template #leading><SourceIcon :source="track.source_name" class="size-3.5" /></template>
+                    </UBadge>
+                    <UTooltip v-if="track.isrc" text="International Standard Recording Code">
+                      <UBadge color="neutral" variant="outline" :label="`ISRC ${track.isrc}`" class="font-mono" />
+                    </UTooltip>
+                  </div>
+                </div>
+
+                <div v-if="!track.is_stream" class="space-y-1">
+                  <USlider
+                    :model-value="shownPosition"
+                    :min="0"
+                    :max="track.length"
+                    :step="1000"
+                    :disabled="!inBotChannel || pending"
+                    size="sm"
+                    @update:model-value="(value) => (seeking = value ?? null)"
+                    @change="seek(seeking ?? undefined)"
+                  />
+                  <div class="flex justify-between text-xs tabular-nums text-muted">
+                    <span>{{ formatDuration(shownPosition) }}</span>
+                    <span>{{ formatDuration(track.length) }}</span>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <UTooltip text="Previous">
+                    <UButton icon="i-lucide-skip-back" color="neutral" variant="ghost" size="lg" aria-label="Previous" :disabled="!inBotChannel || pending" @click="command('previous')" />
+                  </UTooltip>
+                  <UButton
+                    :icon="player?.paused ? 'i-lucide-play' : 'i-lucide-pause'"
+                    size="xl"
+                    class="rounded-full"
+                    :aria-label="player?.paused ? 'Resume' : 'Pause'"
+                    :disabled="!inBotChannel || pending"
+                    @click="command(player?.paused ? 'resume' : 'pause')"
+                  />
+                  <UTooltip text="Next">
+                    <UButton icon="i-lucide-skip-forward" color="neutral" variant="ghost" size="lg" aria-label="Next" :disabled="!inBotChannel || pending" @click="command('next')" />
+                  </UTooltip>
+                  <UTooltip text="Stop and leave">
+                    <UButton icon="i-lucide-square" color="neutral" variant="ghost" size="lg" aria-label="Stop" :disabled="!inBotChannel || pending" @click="command('stop')" />
+                  </UTooltip>
+                  <UTooltip :text="queueType.label">
+                    <UButton
+                      :icon="queueType.icon"
+                      :color="queueType.value === 'normal' ? 'neutral' : 'primary'"
+                      variant="ghost"
+                      size="lg"
+                      :aria-label="queueType.label"
+                      :disabled="!inBotChannel || pending"
+                      @click="cycleQueueType"
+                    />
+                  </UTooltip>
+                  <UTooltip text="Like">
+                    <UButton icon="i-lucide-heart" color="neutral" variant="ghost" size="lg" aria-label="Like" :disabled="pending" @click="command('like')" />
+                  </UTooltip>
+                  <UDropdownMenu :items="addToPlaylistItems" :content="{ align: 'start' }" @update:open="(open: boolean) => open && loadLibrary()">
+                    <UTooltip text="Add to playlist">
+                      <UButton icon="i-lucide-list-plus" color="neutral" variant="ghost" size="lg" aria-label="Add to playlist" :disabled="!track?.encoded || playlists.pending.value" />
+                    </UTooltip>
+                  </UDropdownMenu>
+                  <div class="ml-auto flex min-w-40 items-center gap-2">
+                    <UIcon :name="shownVolume === 0 ? 'i-lucide-volume-x' : 'i-lucide-volume-2'" class="size-5 shrink-0 text-muted" />
+                    <USlider
+                      :model-value="shownVolume"
+                      :min="0"
+                      :max="200"
+                      :step="5"
+                      size="sm"
+                      :disabled="!inBotChannel || pending"
+                      @update:model-value="(value) => (volume = value ?? null)"
+                      @change="setVolume(volume ?? undefined)"
+                    />
+                    <span class="w-9 text-right text-xs tabular-nums text-muted">{{ shownVolume }}%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-else class="flex flex-col items-center gap-2 py-8 text-center">
+              <UIcon name="i-lucide-disc-3" class="size-12 text-dimmed" />
+              <p class="font-medium">Nothing is playing</p>
+              <p class="text-sm text-muted">Search for a song below, or paste a link, to start the music.</p>
+            </div>
+          </UCard>
+          <UCard>
+            <UTabs v-model="tab" :items="tabs" variant="link" class="mb-4" />
+
+            <div v-if="tab === 'search'" class="space-y-4">
+              <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="isURL ? playQuery(query.trim()) : search()">
+                <UInput v-model="query" icon="i-lucide-search" placeholder="Search for a song, or paste a link" class="flex-1" />
+                <USelect v-if="!isURL" v-model="source" :items="sources" class="sm:w-44" />
+                <UButton type="submit" :label="isURL ? 'Play' : 'Search'" :icon="isURL ? 'i-lucide-play' : undefined" :loading="searching || pending" :disabled="!query.trim() || (isURL && !inVoice)" />
+              </form>
+
+              <div v-if="results">
+                <div v-if="results.playlist" class="mb-3 flex items-center justify-between gap-2">
+                  <p class="font-medium">{{ results.playlist }} <span class="text-sm text-muted">({{ results.tracks.length }} songs)</span></p>
+                  <div class="flex gap-2">
+                    <UDropdownMenu :items="playlistMenu(results.tracks)" @update:open="(open: boolean) => open && loadLibrary()">
+                      <UButton size="sm" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Save to playlist" />
+                    </UDropdownMenu>
+                    <UButton size="sm" icon="i-lucide-list-plus" label="Add all" :disabled="!inVoice || pending" @click="play(results.tracks)" />
+                  </div>
+                </div>
+                <SelectionBar :selection="resultSelection">
+                  <UDropdownMenu :items="playlistMenu(resultSelection.tracks.value)" @update:open="(open: boolean) => open && loadLibrary()">
+                    <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Add to playlist" />
+                  </UDropdownMenu>
+                  <UButton size="xs" icon="i-lucide-plus" label="Add to queue" :disabled="!inVoice || pending" @click="queueSelected(resultSelection)" />
+                </SelectionBar>
+                <p v-if="!results.tracks.length" class="text-sm text-muted">No results.</p>
+                <ul class="space-y-1">
+                  <li v-for="(item, index) in results.tracks" :key="`${index}-${item.encoded}`">
+                    <TrackItem :track="item" selectable :selected="resultSelection.isSelected(index)" @select="resultSelection.toggle(index, $event)">
+                      <UDropdownMenu :items="playlistMenu([item])" @update:open="(open: boolean) => open && loadLibrary()">
+                        <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-list-plus" aria-label="Add to playlist" />
+                      </UDropdownMenu>
+                      <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="!inVoice || pending" @click="play([item])" />
+                    </TrackItem>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div v-else>
+              <div v-if="libraryStatus === 'pending' || !library" class="space-y-2">
+                <USkeleton v-for="i in 4" :key="i" class="h-12 w-full" />
+              </div>
+              <div v-else class="grid gap-6 lg:grid-cols-2">
+                <div>
+                  <div class="mb-2 flex items-center justify-between gap-2">
+                    <h3 class="font-medium">Playlists</h3>
+                    <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-plus" label="New playlist" @click="askPlaylistName('New playlist')" />
+                  </div>
+                  <p v-if="!library.playlists.length" class="text-sm text-muted">No playlists yet. Make one here, or save the queue as one.</p>
+                  <ul class="space-y-2">
+                    <li v-for="playlist in library.playlists" :key="playlist.id" class="flex items-center gap-3">
+                      <div class="flex size-10 shrink-0 items-center justify-center rounded bg-elevated">
+                        <UIcon name="i-lucide-list-music" class="size-5 text-dimmed" />
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <button type="button" class="block max-w-full truncate text-left font-medium hover:underline" @click="editPlaylist(playlist)">{{ playlist.name }}</button>
+                        <p class="text-sm text-muted">{{ songCount(playlist.tracks) }}</p>
+                      </div>
+                      <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-pencil" label="Edit" @click="editPlaylist(playlist)" />
+                      <UButton size="xs" icon="i-lucide-play" label="Play" :disabled="!inVoice || pending || !playlist.tracks" @click="playQuery(playlist.query)" />
+                    </li>
+                  </ul>
+                  <template v-if="othersPlaylists.length">
+                    <h3 class="mt-6 mb-2 font-medium">Shared in this server</h3>
+                    <ul class="space-y-2">
+                      <li v-for="playlist in othersPlaylists" :key="playlist.id" class="flex items-center gap-3">
+                        <img v-if="playlist.owner.avatar_url" :src="playlist.owner.avatar_url" alt="" class="size-10 shrink-0 rounded" />
+                        <div v-else class="flex size-10 shrink-0 items-center justify-center rounded bg-elevated">
+                          <UIcon name="i-lucide-users" class="size-5 text-dimmed" />
+                        </div>
+                        <div class="min-w-0 flex-1">
+                          <button type="button" class="block max-w-full truncate text-left font-medium hover:underline" @click="editPlaylist(playlist, true)">{{ playlist.name }}</button>
+                          <p class="truncate text-sm text-muted">{{ songCount(playlist.tracks_count) }} · by {{ playlist.owner.name }}</p>
+                        </div>
+                        <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-eye" label="Open" @click="editPlaylist(playlist, true)" />
+                        <UButton size="xs" icon="i-lucide-play" label="Play" :disabled="!inVoice || pending || !playlist.tracks_count" @click="playQuery(playlist.query!)" />
+                      </li>
+                    </ul>
+                  </template>
+                </div>
+                <div>
+                  <h3 class="mb-2 font-medium">Liked songs</h3>
+                  <p v-if="!library.liked.length" class="text-sm text-muted">No liked songs yet. Like the playing song with the heart.</p>
+                  <ul class="max-h-[28rem] space-y-2 overflow-y-auto pr-1">
+                    <li v-for="liked in library.liked" :key="liked.id">
+                      <TrackItem :track="liked.track">
+                        <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-x" aria-label="Remove from liked songs" :disabled="playlists.pending.value" @click="removeLiked(liked.id, liked.track.title)" />
+                        <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="!inVoice || pending" @click="playQuery(liked.query)" />
+                      </TrackItem>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </UCard>
+        </div>
+        <div class="grid content-start gap-6 lg:grid-cols-2 xl:grid-cols-1">
+          <UCard v-if="dj && (isDJ || dj.active || proposals.length)" class="lg:col-span-2 xl:col-span-1">
+            <template #header>
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="flex items-center gap-2 font-semibold">
+                  DJ mode
+                  <UBadge v-if="dj.active" color="primary" variant="subtle" size="sm" label="Active" />
+                </h2>
+                <USwitch v-if="isDJ" :model-value="dj.enabled" :disabled="pending" :label="dj.enabled ? 'On' : 'Off'" @update:model-value="(value: boolean) => command('dj_mode', { enabled: value })" />
+              </div>
+            </template>
+            <p class="text-sm text-muted">{{ djStatus }}</p>
+            <ul v-if="proposals.length" class="mt-3 space-y-2">
+              <li v-for="proposal in proposals" :key="proposal.id" class="flex items-center gap-3">
+                <UAvatar :src="proposer(proposal)?.avatar_url" :alt="proposer(proposal)?.name ?? 'Someone'" size="sm" />
+                <p class="min-w-0 flex-1 text-sm">
+                  <span class="font-medium">{{ proposer(proposal)?.name ?? "Someone" }}</span> wants to {{ proposal.description }}
+                </p>
+                <div v-if="isDJ" class="flex shrink-0 gap-1">
+                  <UButton size="xs" color="success" variant="subtle" icon="i-lucide-check" label="Approve" :disabled="pending" @click="command('proposal_approve', { proposal: proposal.id })" />
+                  <UButton size="xs" color="error" variant="subtle" icon="i-lucide-x" label="Deny" :disabled="pending" @click="command('proposal_deny', { proposal: proposal.id })" />
+                </div>
+              </li>
+            </ul>
+          </UCard>
+          <UCard>
+            <template #header>
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="font-semibold">Queue <span class="text-sm font-normal text-muted">({{ player?.queue.length ?? 0 }})</span></h2>
+                <div v-if="player?.queue.length" class="flex gap-1">
+                  <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-shuffle" label="Shuffle" :disabled="!inBotChannel || pending" @click="command('queue_shuffle')" />
+                </div>
+              </div>
+            </template>
+            <SelectionBar :selection="queueSelection">
+              <UDropdownMenu :items="playlistMenu(queueSelection.tracks.value)" @update:open="(open: boolean) => open && loadLibrary()">
+                <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Add to playlist" />
+              </UDropdownMenu>
+              <UButton size="xs" color="error" variant="subtle" icon="i-lucide-trash-2" label="Remove" :disabled="!inBotChannel || pending" @click="removeSelected" />
+            </SelectionBar>
+            <p v-if="!player?.queue.length" class="text-sm text-muted">The queue is empty.</p>
+            <ul v-else class="max-h-[28rem] space-y-1 overflow-y-auto pr-1">
+              <li v-for="(item, index) in player.queue" :key="`${index}-${item.title}`">
+                <TrackItem :track="item" :index="index" :requester="requester(item)" selectable :selected="queueSelection.isSelected(index)" @select="queueSelection.toggle(index, $event)">
+                  <div class="flex shrink-0">
+                    <UTooltip text="Play now">
+                      <UButton size="xs" color="primary" variant="ghost" icon="i-lucide-play" aria-label="Play now" :disabled="!inBotChannel || pending" @click="command('queue_jump', { index })" />
+                    </UTooltip>
+                    <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-chevron-up" aria-label="Move up" :disabled="index === 0 || !inBotChannel || pending" @click="command('queue_move', { index, to: index - 1 })" />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-chevron-down"
+                      aria-label="Move down"
+                      :disabled="index === player.queue.length - 1 || !inBotChannel || pending"
+                      @click="command('queue_move', { index, to: index + 1 })"
+                    />
+                    <UDropdownMenu :items="playlistMenu([item])" @update:open="(open: boolean) => open && loadLibrary()">
+                      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-list-plus" aria-label="Add to playlist" :disabled="!item.encoded" />
+                    </UDropdownMenu>
+                    <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-x" aria-label="Remove" :disabled="!inBotChannel || pending" @click="command('queue_remove', { index })" />
+                  </div>
+                </TrackItem>
+              </li>
+            </ul>
+          </UCard>
+
+          <UCard>
+            <template #header>
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="font-semibold">History</h2>
+                <UButton v-if="player?.history.length" size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" label="Clear" :disabled="!inBotChannel || pending" @click="command('history_clear')" />
+              </div>
+            </template>
+            <SelectionBar :selection="historySelection">
+              <UDropdownMenu :items="playlistMenu(historySelection.tracks.value)" @update:open="(open: boolean) => open && loadLibrary()">
+                <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Add to playlist" />
+              </UDropdownMenu>
+              <UButton size="xs" icon="i-lucide-plus" label="Add to queue" :disabled="!inVoice || pending" @click="queueSelected(historySelection)" />
+            </SelectionBar>
+            <p v-if="!player?.history.length" class="text-sm text-muted">Nothing played yet.</p>
+            <ul v-else class="max-h-[28rem] space-y-1 overflow-y-auto pr-1">
+              <li v-for="(item, index) in player.history" :key="`${index}-${item.title}`">
+                <TrackItem :track="item" :requester="requester(item)" selectable :selected="historySelection.isSelected(index)" @select="historySelection.toggle(index, $event)">
+                  <UButton v-if="item.uri" size="xs" color="neutral" variant="ghost" icon="i-lucide-plus" aria-label="Play again" :disabled="!inVoice || pending" @click="playQuery(item.uri)" />
+                </TrackItem>
+              </li>
+            </ul>
+          </UCard>
+        </div>
+
+      </div>
+    </template>
+  </div>
+  <UModal v-model:open="playlistDialog.open" :title="playlistDialog.title" :description="playlistDialog.tracks.length ? `${playlistDialog.tracks.length} ${playlistDialog.tracks.length === 1 ? 'song' : 'songs'} go into it.` : 'Add songs to it from the player.'">
+    <template #body>
+      <form class="flex gap-2" @submit.prevent="createPlaylist">
+        <UInput v-model="playlistDialog.name" autofocus placeholder="Playlist name" :maxlength="100" class="flex-1" />
+        <UButton type="submit" label="Create" :loading="playlists.pending.value" :disabled="!playlistDialog.name.trim()" />
+      </form>
+    </template>
+  </UModal>
+  <PlaylistEditor
+    v-model:open="editorOpen"
+    :playlist="editing"
+    :guild-id="editingShared ? guildID : undefined"
+    :can-moderate="canModerate"
+    :can-play="inVoice && !pending"
+    @play="play"
+    @changed="playlistsChanged"
+  />
+</template>

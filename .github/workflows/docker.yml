@@ -77,12 +77,35 @@ jobs:
           cache-from: type=gha,scope=gateway
           cache-to: type=gha,scope=gateway,mode=max
 
+      - name: Docker meta backend
+        id: meta-backend
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}-backend
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=ref,event=pr
+            type=sha,prefix=
+
+      - name: Build and push backend
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: cmd/backend/Dockerfile
+          platforms: linux/amd64,linux/arm/v7,linux/arm64/v8
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
   deploy:
     needs:
       - build
     runs-on: ubuntu-latest
     env:
-      # One Watchtower update URL for the bot and the gateway, e.g. /v1/update?image=<bot image>,<gateway image>
+      # One Watchtower update URL for the bot, the gateway and the backend, e.g. /v1/update?image=<bot image>,<gateway image>,<backend image>
       DEPLOY_URL: ${{ secrets.DEPLOY_URL }}
     steps:
       - name: Deploy

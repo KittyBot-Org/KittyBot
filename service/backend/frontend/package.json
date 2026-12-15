@@ -1,0 +1,26 @@
+{
+  "name": "kittybot-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "typecheck": "nuxt typecheck",
+    "postinstall": "nuxt prepare",
+    "embed": "nuxt generate && node scripts/embed.mjs"
+  },
+  "dependencies": {
+    "@iconify-json/lucide": "^1.2.166",
+    "@iconify-json/simple-icons": "^1.2.0",
+    "@nuxt/ui": "^4.13.2",
+    "nuxt": "^4.7.1",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.0",
+    "vue-tsc": "^3.0.0"
+  }
+}
