@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/lavaqueue-plugin"
 	"go.gopad.dev/fuzzysearch/fuzzy"
 
+	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -100,7 +101,7 @@ func (c *commands) OnQueueType(data discord.SlashCommandInteractionData, e *hand
 
 func (c *commands) OnQueueShuffle(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	if err := lavaqueue.ShuffleQueue(e.Ctx, player.Node, *e.GuildID()); err != nil {
+	if err := bot.ShuffleQueue(e.Ctx, player.Node, *e.GuildID()); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to shuffle queue", err))
 	}
 
@@ -120,7 +121,7 @@ func (c *commands) OnQueueRemove(data discord.SlashCommandInteractionData, e *ha
 	trackID := data.Int("song")
 
 	player := c.Lavalink.Player(*e.GuildID())
-	if err := lavaqueue.RemoveQueueTrack(e.Ctx, player.Node, *e.GuildID(), trackID); err != nil {
+	if err := bot.RemoveQueueTrack(e.Ctx, player.Node, *e.GuildID(), trackID); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to remove song", err))
 	}
 

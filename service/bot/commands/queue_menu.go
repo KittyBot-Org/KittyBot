@@ -12,6 +12,7 @@ import (
 	"github.com/disgoorg/lavaqueue-plugin"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -88,7 +89,7 @@ func (c *commands) OnQueueRemoveSelect(e *handler.ComponentEvent) error {
 	if index < 0 {
 		return c.updateQueueList(e, "That song isn't in the queue any more")
 	}
-	if err = lavaqueue.RemoveQueueTrack(e.Ctx, node, guildID, index); err != nil {
+	if err = bot.RemoveQueueTrack(e.Ctx, node, guildID, index); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to remove song", err))
 	}
 	return c.updateQueueList(e, "Removed "+queue.Tracks[index].Info.Title)
@@ -115,7 +116,7 @@ func (c *commands) OnQueueJump(e *handler.ComponentEvent) error {
 }
 
 func (c *commands) OnQueueShuffleButton(e *handler.ComponentEvent) error {
-	if err := lavaqueue.ShuffleQueue(e.Ctx, c.Lavalink.ExistingPlayer(*e.GuildID()).Node, *e.GuildID()); err != nil {
+	if err := bot.ShuffleQueue(e.Ctx, c.Lavalink.ExistingPlayer(*e.GuildID()).Node, *e.GuildID()); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to shuffle queue", err))
 	}
 	return c.updateQueueList(e, "Shuffled the queue")

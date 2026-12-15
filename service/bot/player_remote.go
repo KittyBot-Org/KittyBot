@@ -497,7 +497,7 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 		if len(command.Indices) > 0 {
 			return b.removeQueueTracks(ctx, player.Node, guildID, command.Indices)
 		}
-		if err = lavaqueue.RemoveQueueTrack(ctx, player.Node, guildID, command.Index); err != nil {
+		if err = RemoveQueueTrack(ctx, player.Node, guildID, command.Index); err != nil {
 			if IsNotFound(err) {
 				return "", playerError(botwire.ErrorNotFound, "That song isn't in the queue anymore")
 			}
@@ -522,7 +522,7 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 		return "Playing " + track.Info.Title, nil
 
 	case botwire.ActionQueueShuffle:
-		if err = lavaqueue.ShuffleQueue(ctx, player.Node, guildID); err != nil {
+		if err = ShuffleQueue(ctx, player.Node, guildID); err != nil {
 			return "", err
 		}
 		return "Shuffled the queue", nil
@@ -567,12 +567,7 @@ func (b *Bot) moveQueueTrack(ctx context.Context, node *disgolink.Node, guildID 
 	tracks = slices.Delete(tracks, from, from+1)
 	tracks = slices.Insert(tracks, to, track)
 
-	queueTracks := make([]lavaqueue.QueueTrack, len(tracks))
-	for i, track := range tracks {
-		queueTracks[i] = lavaqueue.QueueTrack{Encoded: track.Encoded, UserData: track.UserData}
-	}
-	_, err = lavaqueue.UpdateQueue(ctx, node, guildID, lavaqueue.QueueUpdate{Tracks: &queueTracks})
-	return err
+	return setQueue(ctx, node, guildID, tracks)
 }
 
 // remoteMember looks the member's roles and permissions up over REST, since the website's requests come without them.
@@ -644,15 +639,20 @@ func (b *Bot) removeQueueTracks(ctx context.Context, node *disgolink.Node, guild
 	indices = slices.Clone(indices)
 	slices.Sort(indices)
 	indices = slices.Compact(indices)
+	queue, err := lavaqueue.GetQueue(ctx, node, guildID)
+	if err != nil && !IsNotFound(err) {
+		return "", err
+	}
+	length := 0
+	if queue != nil {
+		length = len(queue.Tracks)
+	}
 	removed := 0
 	for i := len(indices) - 1; i >= 0; i-- {
-		if indices[i] < 0 {
+		if indices[i] < 0 || indices[i] >= length {
 			continue
 		}
-		if err := lavaqueue.RemoveQueueTrack(ctx, node, guildID, indices[i]); err != nil {
-			if IsNotFound(err) {
-				continue
-			}
+		if err = deleteQueueTrack(ctx, node, guildID, indices[i]); err != nil {
 			return "", err
 		}
 		removed++

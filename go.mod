@@ -6,12 +6,12 @@ require (
 	github.com/disgoorg/disgo v0.20.1-0.20261203013804-666ea7728d59
 	github.com/disgoorg/disgolink/v4 v4.0.0-20261203013156-5ea33906cdbf
 	github.com/disgoorg/json v1.2.0
-	github.com/disgoorg/json/v2 v2.0.0
 	github.com/disgoorg/lavaqueue-plugin v0.0.0-20261203015210-b4996c1d0346
 	github.com/disgoorg/lavasrc-plugin v1.0.1-0.20250427211544-8f821a5e8078
 	github.com/disgoorg/omit v1.0.0
 	github.com/disgoorg/snowflake/v2 v2.0.3
 	github.com/exaring/otelpgx v0.13.0
+	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mattn/go-colorable v0.1.16
 	github.com/nats-io/nats.go v1.56.0
@@ -32,11 +32,11 @@ require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/disgoorg/godave v0.3.0 // indirect
+	github.com/disgoorg/json/v2 v2.0.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
