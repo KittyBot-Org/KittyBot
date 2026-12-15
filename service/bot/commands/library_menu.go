@@ -313,11 +313,11 @@ func (c *commands) playFromMenu(e *handler.ComponentEvent, tracks []lavalink.Tra
 	if len(tracks) == 0 {
 		return e.CreateMessage(ui.CreateError("There is nothing to play"))
 	}
-	voiceState, ok := c.Discord.Caches.VoiceState(*e.GuildID(), e.User().ID)
-	if !ok || voiceState.ChannelID == nil {
-		return e.CreateMessage(ui.CreateError("You are not in a voice channel"))
+	channelID, err := c.PlayChannel(*e.GuildID(), e.User().ID)
+	if err != nil {
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
-	canJoin, err := c.CanJoin(*e.GuildID(), *voiceState.ChannelID)
+	canJoin, err := c.CanJoin(*e.GuildID(), channelID)
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get current member", err))
 	}
@@ -327,7 +327,7 @@ func (c *commands) playFromMenu(e *handler.ComponentEvent, tracks []lavalink.Tra
 	if err = e.DeferCreateMessage(false); err != nil {
 		return err
 	}
-	if err = c.ConnectVoice(e.Ctx, *e.GuildID(), *voiceState.ChannelID); err != nil {
+	if err = c.ConnectVoice(e.Ctx, *e.GuildID(), channelID); err != nil {
 		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to join the voice channel", err))
 		return err
 	}

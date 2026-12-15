@@ -211,6 +211,10 @@ func (c *commands) OnHistoryPage(e *handler.ComponentEvent) error {
 // OnHistoryReplay queues a song from the history again.
 func (c *commands) OnHistoryReplay(e *handler.ComponentEvent) error {
 	guildID := *e.GuildID()
+	// Adding songs is open to non-DJs, so OnDJMode doesn't check this one.
+	if err := c.CheckVoice(guildID, e.User().ID); err != nil {
+		return e.CreateMessage(ui.CreateError(err.Error()))
+	}
 	tracks, err := lavaqueue.GetHistory(e.Ctx, c.Lavalink.ExistingPlayer(guildID).Node, guildID)
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get history", err))

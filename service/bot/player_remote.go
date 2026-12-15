@@ -245,11 +245,11 @@ func (b *Bot) onPlayerCommand(ctx context.Context, command botwire.PlayerCommand
 
 // remotePlay queues a query or search results in the user's voice channel, like /play.
 func (b *Bot) remotePlay(ctx context.Context, command botwire.PlayerCommand) (string, error) {
-	voiceState, ok := b.Discord.Caches.VoiceState(command.GuildID, command.UserID)
-	if !ok || voiceState.ChannelID == nil {
-		return "", playerError(botwire.ErrorNotInVoice, "Join a voice channel first, then I can play there")
+	channelID, err := b.PlayChannel(command.GuildID, command.UserID)
+	if err != nil {
+		return "", err
 	}
-	canJoin, err := b.CanJoin(command.GuildID, *voiceState.ChannelID)
+	canJoin, err := b.CanJoin(command.GuildID, channelID)
 	if err != nil {
 		return "", err
 	}
@@ -281,7 +281,7 @@ func (b *Bot) remotePlay(ctx context.Context, command botwire.PlayerCommand) (st
 		return "", fmt.Errorf("load tracks: %w", err)
 	}
 
-	if err = b.ConnectVoice(ctx, command.GuildID, *voiceState.ChannelID); err != nil {
+	if err = b.ConnectVoice(ctx, command.GuildID, channelID); err != nil {
 		return "", fmt.Errorf("join voice channel: %w", err)
 	}
 	started, err := b.QueueTracks(ctx, command.GuildID, command.UserID, tracks)
@@ -344,6 +344,9 @@ func (b *Bot) remoteControl(ctx context.Context, command botwire.PlayerCommand) 
 	if player == nil || player.Node == nil {
 		return "", playerError(botwire.ErrorNoPlayer, "No player found")
 	}
+	if err := b.CheckVoice(command.GuildID, command.UserID); err != nil {
+		return "", err
+	}
 	roleIDs, permissions, err := b.remoteMember(ctx, command.GuildID, command.UserID)
 	if err != nil {
 		return "", err
@@ -375,6 +378,9 @@ func (b *Bot) remoteDecide(ctx context.Context, command botwire.PlayerCommand) (
 	}
 	if !isDJ {
 		return "", playerError(botwire.ErrorForbidden, "Only DJs can decide on proposals")
+	}
+	if err = b.CheckVoice(command.GuildID, command.UserID); err != nil {
+		return "", err
 	}
 	approve := command.Action == botwire.ActionProposalApprove
 	decision, err := b.DecideProposal(ctx, command.GuildID, command.Proposal, command.UserID, approve, true)

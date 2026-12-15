@@ -12,6 +12,8 @@ const active = computed(() => !!player.value?.active);
 const inVoice = computed(() => !!view.value?.user_voice_channel_id);
 // The user has to be in the bot's voice channel to control it, like with the slash commands.
 const inBotChannel = computed(() => !player.value?.voice_channel_id || player.value.voice_channel_id === view.value?.user_voice_channel_id);
+// Adding songs needs a voice channel too, the bot's if it is in one already.
+const canPlay = computed(() => inVoice.value && inBotChannel.value);
 const botChannelName = computed(() => (player.value?.voice_channel_id ? view.value?.channels[player.value.voice_channel_id] : undefined));
 const userChannelName = computed(() => (view.value?.user_voice_channel_id ? view.value?.channels[view.value.user_voice_channel_id] : undefined));
 
@@ -366,7 +368,7 @@ async function removeLiked(id: number, title: string) {
               <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="isURL ? playQuery(query.trim()) : search()">
                 <UInput v-model="query" icon="i-lucide-search" placeholder="Search for a song, or paste a link" class="flex-1" />
                 <USelect v-if="!isURL" v-model="source" :items="sources" class="sm:w-44" />
-                <UButton type="submit" :label="isURL ? 'Play' : 'Search'" :icon="isURL ? 'i-lucide-play' : undefined" :loading="searching || pending" :disabled="!query.trim() || (isURL && !inVoice)" />
+                <UButton type="submit" :label="isURL ? 'Play' : 'Search'" :icon="isURL ? 'i-lucide-play' : undefined" :loading="searching || pending" :disabled="!query.trim() || (isURL && !canPlay)" />
               </form>
 
               <div v-if="results">
@@ -376,14 +378,14 @@ async function removeLiked(id: number, title: string) {
                     <UDropdownMenu :items="playlistMenu(results.tracks)" @update:open="(open: boolean) => open && loadLibrary()">
                       <UButton size="sm" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Save to playlist" />
                     </UDropdownMenu>
-                    <UButton size="sm" icon="i-lucide-list-plus" label="Add all" :disabled="!inVoice || pending" @click="play(results.tracks)" />
+                    <UButton size="sm" icon="i-lucide-list-plus" label="Add all" :disabled="!canPlay || pending" @click="play(results.tracks)" />
                   </div>
                 </div>
                 <SelectionBar :selection="resultSelection">
                   <UDropdownMenu :items="playlistMenu(resultSelection.tracks.value)" @update:open="(open: boolean) => open && loadLibrary()">
                     <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Add to playlist" />
                   </UDropdownMenu>
-                  <UButton size="xs" icon="i-lucide-plus" label="Add to queue" :disabled="!inVoice || pending" @click="queueSelected(resultSelection)" />
+                  <UButton size="xs" icon="i-lucide-plus" label="Add to queue" :disabled="!canPlay || pending" @click="queueSelected(resultSelection)" />
                 </SelectionBar>
                 <p v-if="!results.tracks.length" class="text-sm text-muted">No results.</p>
                 <ul class="space-y-1">
@@ -392,7 +394,7 @@ async function removeLiked(id: number, title: string) {
                       <UDropdownMenu :items="playlistMenu([item])" @update:open="(open: boolean) => open && loadLibrary()">
                         <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-list-plus" aria-label="Add to playlist" />
                       </UDropdownMenu>
-                      <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="!inVoice || pending" @click="play([item])" />
+                      <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="!canPlay || pending" @click="play([item])" />
                     </TrackItem>
                   </li>
                 </ul>
@@ -420,7 +422,7 @@ async function removeLiked(id: number, title: string) {
                         <p class="text-sm text-muted">{{ songCount(playlist.tracks) }}</p>
                       </div>
                       <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-pencil" label="Edit" @click="editPlaylist(playlist)" />
-                      <UButton size="xs" icon="i-lucide-play" label="Play" :disabled="!inVoice || pending || !playlist.tracks" @click="playQuery(playlist.query)" />
+                      <UButton size="xs" icon="i-lucide-play" label="Play" :disabled="!canPlay || pending || !playlist.tracks" @click="playQuery(playlist.query)" />
                     </li>
                   </ul>
                   <template v-if="othersPlaylists.length">
@@ -436,7 +438,7 @@ async function removeLiked(id: number, title: string) {
                           <p class="truncate text-sm text-muted">{{ songCount(playlist.tracks_count) }} · by {{ playlist.owner.name }}</p>
                         </div>
                         <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-eye" label="Open" @click="editPlaylist(playlist, true)" />
-                        <UButton size="xs" icon="i-lucide-play" label="Play" :disabled="!inVoice || pending || !playlist.tracks_count" @click="playQuery(playlist.query!)" />
+                        <UButton size="xs" icon="i-lucide-play" label="Play" :disabled="!canPlay || pending || !playlist.tracks_count" @click="playQuery(playlist.query!)" />
                       </li>
                     </ul>
                   </template>
@@ -448,7 +450,7 @@ async function removeLiked(id: number, title: string) {
                     <li v-for="liked in library.liked" :key="liked.id">
                       <TrackItem :track="liked.track">
                         <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-x" aria-label="Remove from liked songs" :disabled="playlists.pending.value" @click="removeLiked(liked.id, liked.track.title)" />
-                        <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="!inVoice || pending" @click="playQuery(liked.query)" />
+                        <UButton size="xs" icon="i-lucide-plus" label="Add" :disabled="!canPlay || pending" @click="playQuery(liked.query)" />
                       </TrackItem>
                     </li>
                   </ul>
@@ -476,8 +478,8 @@ async function removeLiked(id: number, title: string) {
                   <span class="font-medium">{{ proposer(proposal)?.name ?? "Someone" }}</span> wants to {{ proposal.description }}
                 </p>
                 <div v-if="isDJ" class="flex shrink-0 gap-1">
-                  <UButton size="xs" color="success" variant="subtle" icon="i-lucide-check" label="Approve" :disabled="pending" @click="command('proposal_approve', { proposal: proposal.id })" />
-                  <UButton size="xs" color="error" variant="subtle" icon="i-lucide-x" label="Deny" :disabled="pending" @click="command('proposal_deny', { proposal: proposal.id })" />
+                  <UButton size="xs" color="success" variant="subtle" icon="i-lucide-check" label="Approve" :disabled="!inBotChannel || pending" @click="command('proposal_approve', { proposal: proposal.id })" />
+                  <UButton size="xs" color="error" variant="subtle" icon="i-lucide-x" label="Deny" :disabled="!inBotChannel || pending" @click="command('proposal_deny', { proposal: proposal.id })" />
                 </div>
               </li>
             </ul>
@@ -536,13 +538,13 @@ async function removeLiked(id: number, title: string) {
               <UDropdownMenu :items="playlistMenu(historySelection.tracks.value)" @update:open="(open: boolean) => open && loadLibrary()">
                 <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-list-music" label="Add to playlist" />
               </UDropdownMenu>
-              <UButton size="xs" icon="i-lucide-plus" label="Add to queue" :disabled="!inVoice || pending" @click="queueSelected(historySelection)" />
+              <UButton size="xs" icon="i-lucide-plus" label="Add to queue" :disabled="!canPlay || pending" @click="queueSelected(historySelection)" />
             </SelectionBar>
             <p v-if="!player?.history.length" class="text-sm text-muted">Nothing played yet.</p>
             <ul v-else class="max-h-[28rem] space-y-1 overflow-y-auto pr-1">
               <li v-for="(item, index) in player.history" :key="`${index}-${item.title}`">
                 <TrackItem :track="item" :requester="requester(item)" selectable :selected="historySelection.isSelected(index)" @select="historySelection.toggle(index, $event)">
-                  <UButton v-if="item.uri" size="xs" color="neutral" variant="ghost" icon="i-lucide-plus" aria-label="Play again" :disabled="!inVoice || pending" @click="playQuery(item.uri)" />
+                  <UButton v-if="item.uri" size="xs" color="neutral" variant="ghost" icon="i-lucide-plus" aria-label="Play again" :disabled="!canPlay || pending" @click="playQuery(item.uri)" />
                 </TrackItem>
               </li>
             </ul>
@@ -565,7 +567,7 @@ async function removeLiked(id: number, title: string) {
     :playlist="editing"
     :guild-id="editingShared ? guildID : undefined"
     :can-moderate="canModerate"
-    :can-play="inVoice && !pending"
+    :can-play="canPlay && !pending"
     @play="play"
     @changed="playlistsChanged"
   />

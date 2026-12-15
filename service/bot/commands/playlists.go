@@ -162,9 +162,9 @@ func (c *commands) OnPlaylistDelete(data discord.SlashCommandInteractionData, e 
 }
 
 func (c *commands) OnPlaylistPlay(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	voiceState, ok := c.Discord.Caches.VoiceState(*e.GuildID(), e.User().ID)
-	if !ok {
-		return e.CreateMessage(ui.CreateError("You are not in a voice channel"))
+	channelID, err := c.PlayChannel(*e.GuildID(), e.User().ID)
+	if err != nil {
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
 
 	playlistID := int64(data.Int("playlist"))
@@ -183,9 +183,9 @@ func (c *commands) OnPlaylistPlay(data discord.SlashCommandInteractionData, e *h
 		return e.CreateMessage(ui.CreateError("Playlist is empty"))
 	}
 
-	_, ok = c.Discord.Caches.VoiceState(*e.GuildID(), e.ApplicationID())
+	_, ok := c.Discord.Caches.VoiceState(*e.GuildID(), e.ApplicationID())
 	if !ok {
-		if err = c.Discord.UpdateVoiceState(context.Background(), *e.GuildID(), voiceState.ChannelID, false, false); err != nil {
+		if err = c.Discord.UpdateVoiceState(context.Background(), *e.GuildID(), &channelID, false, false); err != nil {
 			return e.CreateMessage(ui.CreateErr("Failed to join channel", err))
 		}
 	}

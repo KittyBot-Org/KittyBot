@@ -21,12 +21,12 @@ func (c *commands) OnPlayerPlay(data discord.SlashCommandInteractionData, e *han
 	query := data.String("query")
 	source, _ := data.OptString("source")
 
-	voiceState, ok := c.Discord.Caches.VoiceState(*e.GuildID(), e.User().ID)
-	if !ok {
-		return e.CreateMessage(ui.CreateError("You are not in a voice channel"))
+	channelID, err := c.PlayChannel(*e.GuildID(), e.User().ID)
+	if err != nil {
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
 
-	canJoin, err := c.CanJoin(*e.GuildID(), *voiceState.ChannelID)
+	canJoin, err := c.CanJoin(*e.GuildID(), channelID)
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get current member", err))
 	}
@@ -49,7 +49,7 @@ func (c *commands) OnPlayerPlay(data discord.SlashCommandInteractionData, e *han
 		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to load `%s`", err, query))
 		return err
 	}
-	return c.handleTracks(e, *voiceState.ChannelID, description, tracks...)
+	return c.handleTracks(e, channelID, description, tracks...)
 }
 
 // handleTracks queues tracks and replies with the player. source describes where the tracks came from, e.g. " from album `x`".

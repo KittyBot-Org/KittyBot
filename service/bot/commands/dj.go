@@ -148,6 +148,7 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 
 // OnDJMode lets DJs, and everyone while DJ mode doesn't apply, control the music right away. While it applies,
 // what non-DJs do becomes a proposal posted in the channel, which a DJ approves or denies.
+// Either way only people in the bot's voice channel may change the music, DJs included.
 func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
 	return func(e *handler.InteractionEvent) error {
 		if e.Type() != discord.InteractionTypeApplicationCommand && e.Type() != discord.InteractionTypeComponent {
@@ -156,6 +157,9 @@ func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
 		command, gate, err := c.controlOf(e)
 		if gate == gateNone {
 			return next(e)
+		}
+		if voiceErr := c.CheckVoice(*e.GuildID(), e.User().ID); voiceErr != nil {
+			return e.Respond(discord.InteractionResponseTypeCreateMessage, ui.CreateError(voiceErr.Error()))
 		}
 		roleIDs, permissions := memberOf(e.Member())
 		if c.MayControl(e.Ctx, *e.GuildID(), roleIDs, permissions) {
@@ -191,7 +195,8 @@ func proposalError(err error) discord.MessageCreate {
 	return ui.CreateErr("Failed to ask a DJ", err)
 }
 
-// OnProposalDecision approves or denies a proposal from the buttons of its message. Only DJs may.
+// OnProposalDecision approves or denies a proposal from the buttons of its message. Only DJs in the bot's voice
+// channel may.
 func (c *commands) OnProposalDecision(e *handler.ComponentEvent) error {
 	roleIDs, permissions := memberOf(e.Member())
 	isDJ, err := c.MemberIsDJ(e.Ctx, *e.GuildID(), roleIDs, permissions)
@@ -200,6 +205,9 @@ func (c *commands) OnProposalDecision(e *handler.ComponentEvent) error {
 	}
 	if !isDJ {
 		return e.CreateMessage(ui.CreateError("Only DJs can approve or deny this"))
+	}
+	if err = c.CheckVoice(*e.GuildID(), e.User().ID); err != nil {
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
 	approve := e.Vars["decision"] == "approve"
 	decision, err := c.DecideProposal(e.Ctx, *e.GuildID(), e.Vars["id"], e.User().ID, approve, false)
