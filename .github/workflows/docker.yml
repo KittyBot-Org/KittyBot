@@ -19,17 +19,15 @@ permissions:
   actions: write
 
 jobs:
-  # Every service is deployed only when its program changed, so a push to the website doesn't restart the gateway and
-  # reconnect every shard. Go and the website build the same files from the same code, so the services' binaries tell:
-  # each image carries the sha256 of its binary and Dockerfile as a label, and a new image is built when it differs.
-  # The backend's binary embeds the website, so website changes count too.
-  #
-  # The binaries are compiled here, where Go's cache survives between runs, and Docker only packs them. It used to
-  # compile them again from nothing for every platform, which took most of the time.
-  build:
+  # Every service is deployed only when something it is built from changed, so a push to the website doesn't restart
+  # the gateway and reconnect every shard. fingerprint.sh says what a service is built from without building it, and
+  # each image is tagged with its fingerprint: when there is an image for it already, nothing is built.
+  plan:
     runs-on: ubuntu-latest
     outputs:
-      any: ${{ steps.check.outputs.any }}
+      # build lists the services without an image, changed is whether there is anything to deploy.
+      build: ${{ steps.plan.outputs.build }}
+      changed: ${{ steps.plan.outputs.changed }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -38,23 +36,6 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          # The cache is saved once per key and then only read. The workflow is part of it, as it says what to compile.
-          cache-dependency-path: |
-            go.sum
-            .github/workflows/docker.yml
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: service/backend/frontend/package-lock.json
-
-      - name: Build the website
-        working-directory: service/backend/frontend
-        run: |
-          npm ci --prefer-offline --no-audit --no-fund
-          npm run embed
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v4
@@ -63,141 +44,93 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Compile and compare with the deployed images
-        id: check
+      - name: Look for images of what is here
+        id: plan
         env:
           # Tags always build, and a manual run can ask for every image.
           FORCE: ${{ startsWith(github.ref, 'refs/tags/') || inputs.force == true }}
-          CGO_ENABLED: 0
-          GOOS: linux
         run: |
-          repository="${GITHUB_REPOSITORY,,}"
           # The image tag for this branch, as docker/metadata-action names it.
-          tag="${GITHUB_REF_NAME//\//-}"
-          any=false
-          # Where the Dockerfiles look for the binaries in their build stage.
-          compile() { GOARCH="$1" go build -trimpath -buildvcs=false -o "bin/out/$1/$2" "./cmd/$2"; }
+          branch="${GITHUB_REF_NAME//\//-}"
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
+          build='[]'
+          changed=false
           for service in bot gateway backend; do
-            compile amd64 "$service"
-            hash=$(cat "bin/out/amd64/$service" "cmd/$service/Dockerfile" | sha256sum | cut -d ' ' -f 1)
-            deployed=$(docker buildx imagetools inspect "ghcr.io/$repository-$service:$tag" --format '{{json .Image}}' 2>/dev/null \
-              | jq -r '.["linux/amd64"].config.Labels["dev.kittybot.binary.sha256"] // empty' || true)
-            changed=true
-            if [ "$FORCE" != "true" ] && [ "$hash" = "$deployed" ]; then
-              changed=false
-            fi
-            echo "$service: $hash, deployed ${deployed:-nothing}, changed: $changed"
-            echo "$service=$changed" >> "$GITHUB_OUTPUT"
-            echo "${service}_hash=$hash" >> "$GITHUB_OUTPUT"
-            if [ "$changed" = "true" ]; then
-              any=true
-              compile arm64 "$service"
-              compile arm "$service"
+            image="ghcr.io/${GITHUB_REPOSITORY,,}-$service"
+            fingerprint=$(./.github/fingerprint.sh "$service")
+            existing=$(digest "$image:src-$fingerprint")
+            if [ "$FORCE" = "true" ] || [ -z "$existing" ]; then
+              echo "$service: $fingerprint is new, building it"
+              build=$(jq -c --arg service "$service" --arg fingerprint "$fingerprint" '. + [{$service, $fingerprint}]' <<< "$build")
+              changed=true
+            elif [ "$existing" != "$(digest "$image:$branch")" ]; then
+              echo "$service: $fingerprint was built before, going back to it"
+              docker buildx imagetools create --tag "$image:$branch" "$image:src-$fingerprint"
+              changed=true
+            else
+              echo "$service: $fingerprint is deployed already"
             fi
           done
-          echo "any=$any" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs:
+      - plan
+    if: needs.plan.outputs.build != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.build) }}
+    name: build ${{ matrix.service }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
-        if: steps.check.outputs.any == 'true'
         uses: docker/setup-buildx-action@v4
 
-      - name: Docker meta bot
-        id: meta-bot
-        if: steps.check.outputs.bot == 'true'
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker meta
+        id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}-bot
+          images: ghcr.io/${{ github.repository }}-${{ matrix.service }}
           tags: |
             type=ref,event=branch
             type=ref,event=tag
             type=ref,event=pr
             type=sha,prefix=
+            type=raw,value=src-${{ matrix.fingerprint }}
 
-      - name: Build and push bot
-        if: steps.check.outputs.bot == 'true'
+      - name: Build and push
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: cmd/bot/Dockerfile
-          # In place of the Dockerfile's build stage, which would compile again.
-          build-contexts: |
-            build=bin
+          file: cmd/${{ matrix.service }}/Dockerfile
           build-args: |
             VERSION=${{ github.ref_name }}
             COMMIT=${{ github.sha }}
-          platforms: linux/amd64,linux/arm/v7,linux/arm64/v8
+          platforms: linux/amd64
           push: true
-          tags: ${{ steps.meta-bot.outputs.tags }}
-          labels: |
-            ${{ steps.meta-bot.outputs.labels }}
-            dev.kittybot.binary.sha256=${{ steps.check.outputs.bot_hash }}
-
-      - name: Docker meta gateway
-        id: meta-gateway
-        if: steps.check.outputs.gateway == 'true'
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/${{ github.repository }}-gateway
-          tags: |
-            type=ref,event=branch
-            type=ref,event=tag
-            type=ref,event=pr
-            type=sha,prefix=
-
-      - name: Build and push gateway
-        if: steps.check.outputs.gateway == 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: cmd/gateway/Dockerfile
-          # In place of the Dockerfile's build stage, which would compile again.
-          build-contexts: |
-            build=bin
-          build-args: |
-            VERSION=${{ github.ref_name }}
-            COMMIT=${{ github.sha }}
-          platforms: linux/amd64,linux/arm/v7,linux/arm64/v8
-          push: true
-          tags: ${{ steps.meta-gateway.outputs.tags }}
-          labels: |
-            ${{ steps.meta-gateway.outputs.labels }}
-            dev.kittybot.binary.sha256=${{ steps.check.outputs.gateway_hash }}
-
-      - name: Docker meta backend
-        id: meta-backend
-        if: steps.check.outputs.backend == 'true'
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/${{ github.repository }}-backend
-          tags: |
-            type=ref,event=branch
-            type=ref,event=tag
-            type=ref,event=pr
-            type=sha,prefix=
-
-      - name: Build and push backend
-        if: steps.check.outputs.backend == 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: cmd/backend/Dockerfile
-          # In place of the Dockerfile's build stage, which would compile again.
-          build-contexts: |
-            build=bin
-          build-args: |
-            VERSION=${{ github.ref_name }}
-            COMMIT=${{ github.sha }}
-          platforms: linux/amd64,linux/arm/v7,linux/arm64/v8
-          push: true
-          tags: ${{ steps.meta-backend.outputs.tags }}
-          labels: |
-            ${{ steps.meta-backend.outputs.labels }}
-            dev.kittybot.binary.sha256=${{ steps.check.outputs.backend_hash }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
 
   deploy:
     needs:
+      - plan
       - build
-    if: needs.build.outputs.any == 'true'
+    # Going back to an earlier image skips the build.
+    if: ${{ !cancelled() && needs.plan.outputs.changed == 'true' && needs.build.result != 'failure' }}
     runs-on: ubuntu-latest
     env:
       # One Watchtower update URL for the bot, the gateway and the backend, e.g. /v1/update?image=<bot image>,<gateway image>,<backend image>

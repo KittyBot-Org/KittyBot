@@ -1,5 +1,5 @@
-// Package version says which build is running. The image sets it through the environment instead of the linker: the
-// Docker workflow deploys a service when its binary changed, and a commit in the binary would change it every time.
+// Package version says which build is running. The image sets it through the environment instead of the linker, so
+// the binary only depends on the code.
 package version
 
 import "os"
