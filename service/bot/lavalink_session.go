@@ -7,6 +7,7 @@ import (
 
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/disgolink/v4/lavalink"
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
@@ -91,20 +92,25 @@ func (b *Bot) recreateLavalinkPlayers(ctx context.Context, node *disgolink.Node,
 			continue
 		}
 		recreated++
+		// The voice connection is as old as the session, and the gateway may have restarted since.
+		go b.recoverVoice(player.GuildID)
 	}
 	if len(players) > 0 {
 		logger.Info("recreated lavalink players", slog.Int("players", recreated), slog.Int("total", len(players)))
 	}
 }
 
-// restoreLavalinkPlayers loads the players of a resumed session into the client.
+// restoreLavalinkPlayers makes the client's players those of a resumed session: it loads them, and forgets the ones that
+// ended while the bot was away.
 func (b *Bot) restoreLavalinkPlayers(ctx context.Context, node *disgolink.Node, logger *slog.Logger) {
 	players, err := node.Rest.Players(ctx)
 	if err != nil {
 		logger.Error("failed to restore lavalink players", tint.Err(err))
 		return
 	}
+	alive := make(map[snowflake.ID]bool, len(players))
 	for _, p := range players {
+		alive[p.GuildID] = true
 		player := b.Lavalink.PlayerOnNode(node, p.GuildID)
 		player.Track = p.Track
 		player.Volume = p.Volume
@@ -112,6 +118,22 @@ func (b *Bot) restoreLavalinkPlayers(ctx context.Context, node *disgolink.Node, 
 		player.State = p.State
 		player.Voice = p.Voice
 		player.Filters = p.Filters
+		// The gateway may have restarted with the bot, like in a deploy.
+		go b.recoverVoice(p.GuildID)
 	}
-	logger.Info("restored lavalink players", slog.Int("players", len(players)))
+	// Copy the players first: disgolink holds its players lock while iterating.
+	var ended []snowflake.ID
+	for player := range b.Lavalink.Players() {
+		// One without a song may be about to start its first.
+		if player.Node == node && player.Track != nil && !alive[player.GuildID] {
+			ended = append(ended, player.GuildID)
+		}
+	}
+	for _, guildID := range ended {
+		b.Lavalink.RemovePlayer(guildID)
+		// It edits messages, and this runs before the node's next event is read.
+		go b.PlayerStopped(guildID)
+		b.PlayerChanged(guildID)
+	}
+	logger.Info("restored lavalink players", slog.Int("players", len(players)), slog.Int("ended", len(ended)))
 }

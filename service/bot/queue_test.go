@@ -21,6 +21,8 @@ import (
 type fakeQueue struct {
 	mu     sync.Mutex
 	tracks []lavalink.Track
+	// voices are the voice connections the players got.
+	voices []lavalink.VoiceState
 }
 
 func (f *fakeQueue) encoded() []string {
@@ -63,6 +65,19 @@ func newFakeQueue(t *testing.T, encoded ...string) (*fakeQueue, *disgolink.Node)
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.tracks = slices.Delete(f.tracks, index, index+1)
+	})
+	mux.HandleFunc("GET /v4/sessions/session/players", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"guildId":"1","track":{"encoded":"new"},"volume":50,"paused":true,"voice":{"token":"t","endpoint":"e","sessionId":"s","channelId":"20"}}]`))
+	})
+	mux.HandleFunc("PATCH /v4/sessions/session/players/1", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Voice lavalink.VoiceState `json:"voice"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.voices = append(f.voices, body.Voice)
+		_, _ = w.Write([]byte(`{"guildId":"1"}`))
 	})
 	mux.HandleFunc("/v4/websocket", func(w http.ResponseWriter, r *http.Request) {
 		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)

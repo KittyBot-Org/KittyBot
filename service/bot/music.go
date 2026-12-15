@@ -147,13 +147,17 @@ const voiceConnectTimeout = 10 * time.Second
 // ConnectVoice makes sure Lavalink has a voice connection for the guild before anything is queued.
 // After a bot restart the bot can still sit in a channel while Lavalink has no voice connection for it,
 // so in that case it leaves and rejoins to get a fresh voice session from Discord.
+// The other way around, after a gateway restart, Lavalink can still have one for a channel Discord removed the bot from.
 func (b *Bot) ConnectVoice(ctx context.Context, guildID snowflake.ID, channelID snowflake.ID) error {
 	player := b.Lavalink.Player(guildID)
-	if player.Voice.Endpoint != "" && player.Voice.SessionID != "" {
+	inVoice := b.voiceChannel(guildID, b.Discord.ApplicationID) != nil
+	if inVoice && player.Voice.Endpoint != "" && player.Voice.SessionID != "" {
 		return nil
 	}
+	// Start over, so Lavalink gets the new voice session once it is complete and not mixed with the old one.
+	player.Voice = lavalink.VoiceState{}
 
-	if _, inVoice := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID); inVoice {
+	if inVoice {
 		if err := b.Discord.UpdateVoiceState(ctx, guildID, nil, false, false); err != nil {
 			return fmt.Errorf("leave voice channel: %w", err)
 		}

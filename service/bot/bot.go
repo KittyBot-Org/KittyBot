@@ -31,13 +31,14 @@ import (
 func New(cfg Config, version string, commit string) (*Bot, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	b := &Bot{
-		Config:  cfg,
-		Version: version,
-		Commit:  commit,
-		ctx:     ctx,
-		cancel:  cancel,
-		watched: map[snowflake.ID]time.Time{},
-		pending: map[snowflake.ID]bool{},
+		Config:        cfg,
+		Version:       version,
+		recoveryDelay: voiceRecoveryDelay,
+		Commit:        commit,
+		ctx:           ctx,
+		cancel:        cancel,
+		watched:       map[snowflake.ID]time.Time{},
+		pending:       map[snowflake.ID]bool{},
 	}
 
 	if cfg.Bot.CacheURL == "" {
@@ -124,6 +125,9 @@ type Bot struct {
 	// proposalSweep starts the sweep of expired proposals with the first proposal.
 	proposalSweep sync.Once
 
+	// recovering are the guilds where the bot rejoins voice right now, see recoverVoice.
+	recovering    sync.Map
+	recoveryDelay time.Duration
 	// alone pauses the music while the bot is alone in a voice channel and leaves after a while.
 	alone aloneWatcher
 

@@ -32,6 +32,12 @@ func (b *Bot) OnDiscordEvent(event bot.Event) {
 		slog.Debug("received voice state update")
 		b.Lavalink.OnVoiceStateUpdate(context.Background(), e.VoiceState.GuildID, e.VoiceState.ChannelID, e.VoiceState.SessionID)
 		b.PlayerChanged(e.VoiceState.GuildID)
+	case *events.GuildReady:
+		go b.recoverVoice(e.GuildID)
+	case *events.GuildAvailable:
+		go b.recoverVoice(e.GuildID)
+	case *events.GuildJoin:
+		go b.recoverVoice(e.GuildID)
 	case *events.GuildMemberJoin:
 		b.onMemberJoin(e)
 	case *events.GuildMemberLeave:

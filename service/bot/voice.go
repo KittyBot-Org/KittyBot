@@ -1,7 +1,13 @@
 package bot
 
 import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/topi314/tint"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
 )
@@ -42,4 +48,45 @@ func playChannel(botChannel *snowflake.ID, userChannel *snowflake.ID) (snowflake
 		return 0, playerError(botwire.ErrorNotInVoice, "Join a voice channel first, then I can play there")
 	}
 	return *userChannel, nil
+}
+
+// voiceRecoveryDelay leaves the gateway time to store a guild it just told the bot about.
+const voiceRecoveryDelay = time.Second
+
+// recoverVoice rejoins the voice channel of a player the bot isn't in anymore. A restart of the gateway ends its Discord
+// session, and Discord removes the bot from every voice channel with it, while Lavalink keeps the players. It runs for
+// every guild the gateway reports when it starts, and for the players the bot restores when it starts itself.
+func (b *Bot) recoverVoice(guildID snowflake.ID) {
+	if b.Lavalink.ExistingPlayer(guildID) == nil {
+		return
+	}
+	if _, running := b.recovering.LoadOrStore(guildID, true); running {
+		return
+	}
+	defer b.recovering.Delete(guildID)
+	time.Sleep(b.recoveryDelay)
+
+	player := b.Lavalink.ExistingPlayer(guildID)
+	if player == nil || player.Voice.ChannelID == 0 || b.voiceChannel(guildID, b.Discord.ApplicationID) != nil {
+		return
+	}
+	if _, known := b.Discord.Caches.Guild(guildID); !known {
+		// The gateway is still starting and reports the guild soon.
+		return
+	}
+	channelID := player.Voice.ChannelID
+	logger := slog.With(slog.String("guild_id", guildID.String()), slog.String("channel_id", channelID.String()))
+	if player.Track == nil {
+		// Nothing plays, so there is no need to come back. The next play joins again.
+		player.Voice = lavalink.VoiceState{}
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, voiceConnectTimeout+5*time.Second)
+	defer cancel()
+	if err := b.ConnectVoice(ctx, guildID, channelID); err != nil {
+		logger.ErrorContext(ctx, "failed to rejoin the voice channel", tint.Err(err))
+		return
+	}
+	logger.InfoContext(ctx, "rejoined the voice channel")
+	b.PlayerChanged(guildID)
 }
