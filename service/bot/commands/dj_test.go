@@ -7,6 +7,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
+	"github.com/kittybot-org/kittybot/service/bot"
 )
 
 func TestProposalReply(t *testing.T) {
@@ -44,5 +45,20 @@ func TestProposalReply(t *testing.T) {
 				t.Errorf("buttons = %t, want %t", buttons, tt.asks)
 			}
 		})
+	}
+}
+
+func TestWithNote(t *testing.T) {
+	asked := bot.ProposalMessage(botwire.Proposal{ID: "abc", UserID: 2, Description: "skip the song"}).Components
+	noted := withNote(asked, "Unmuted")
+	if len(noted) != 1 {
+		t.Fatalf("components = %#v", noted)
+	}
+	subs := noted[0].(discord.ContainerComponent).Components
+	if len(subs) != 2 {
+		t.Fatalf("expected the text and the note without buttons, got %#v", subs)
+	}
+	if text, ok := subs[1].(discord.TextDisplayComponent); !ok || text.Content != "-# Unmuted" {
+		t.Errorf("note = %#v", subs[1])
 	}
 }

@@ -237,6 +237,13 @@ export interface DJMode {
   enabled: boolean;
   active: boolean;
   proposals: Proposal[];
+  // Only DJs get to see who is muted.
+  muted?: Mute[];
+}
+
+export interface Mute {
+  user_id: string;
+  until: string;
 }
 
 export interface Proposal {

@@ -222,6 +222,8 @@ func (b *Bot) onPlayerCommand(ctx context.Context, command botwire.PlayerCommand
 		message, err = b.remoteLike(ctx, command)
 	case botwire.ActionProposalApprove, botwire.ActionProposalDeny, botwire.ActionProposalMute:
 		message, err = b.remoteDecide(ctx, command)
+	case botwire.ActionUnmute:
+		message, err = b.remoteUnmute(ctx, command)
 	case botwire.ActionDJMode:
 		message, err = b.remoteDJMode(ctx, command)
 	default:
@@ -427,6 +429,21 @@ func (b *Bot) remoteDecide(ctx context.Context, command botwire.PlayerCommand) (
 		return decision.Message, nil
 	}
 	return "Approved the proposal to " + decision.Proposal.Description, nil
+}
+
+// remoteUnmute lets someone a DJ muted propose again, for DJs only.
+func (b *Bot) remoteUnmute(ctx context.Context, command botwire.PlayerCommand) (string, error) {
+	isDJ, err := b.remoteIsDJ(ctx, command.GuildID, command.UserID)
+	if err != nil {
+		return "", err
+	}
+	if !isDJ {
+		return "", playerError(botwire.ErrorForbidden, "Only DJs can unmute people")
+	}
+	if !b.Unmute(command.GuildID, command.Target) {
+		return "", playerError(botwire.ErrorNotFound, "They aren't muted anymore")
+	}
+	return "Unmuted, they can ask again", nil
 }
 
 // remoteDJMode turns DJ mode on or off, for DJs only.

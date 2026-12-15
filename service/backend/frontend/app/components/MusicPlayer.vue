@@ -34,9 +34,11 @@ const djStatus = computed(() => {
   }
   return isDJ.value ? "You're listening as a DJ, so what others do to the music needs a DJ's approval." : "A DJ is listening, so what you do to the music is sent to them to approve.";
 });
-function proposer(proposal: Proposal) {
+const muted = computed(() => dj.value?.muted ?? []);
+function proposer(proposal: { user_id: string }) {
   return view.value?.users[proposal.user_id];
 }
+const clock = (time: string) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 // Seeking and the volume follow the slider while it is dragged, and are sent when it is let go.
 const seeking = ref<number | null>(null);
@@ -486,6 +488,19 @@ async function removeLiked(id: number, title: string) {
                 </div>
               </li>
             </ul>
+            <template v-if="isDJ && muted.length">
+              <h3 class="mt-4 text-sm font-medium">Muted</h3>
+              <ul class="mt-2 space-y-2">
+                <li v-for="mute in muted" :key="mute.user_id" class="flex items-center gap-3">
+                  <UAvatar :src="proposer(mute)?.avatar_url" :alt="proposer(mute)?.name ?? 'Someone'" size="sm" />
+                  <p class="min-w-0 flex-1 truncate text-sm">
+                    <span class="font-medium">{{ proposer(mute)?.name ?? "Someone" }}</span>
+                    <span class="text-muted"> · until {{ clock(mute.until) }}</span>
+                  </p>
+                  <UButton size="xs" color="neutral" variant="subtle" icon="i-lucide-volume-2" label="Unmute" :disabled="pending" @click="command('unmute', { target: mute.user_id })" />
+                </li>
+              </ul>
+            </template>
           </UCard>
           <UCard>
             <template #header>

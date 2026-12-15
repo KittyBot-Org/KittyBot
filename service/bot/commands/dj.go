@@ -3,10 +3,12 @@ package commands
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/lavaqueue-plugin"
 	"github.com/disgoorg/snowflake/v2"
@@ -271,6 +273,117 @@ func (c *commands) OnProposalDecision(e *handler.ComponentEvent) error {
 	}
 	// A failed command shows on the message, so it isn't an error here.
 	return e.UpdateMessage(decision.Update)
+}
+
+// OnUnmute lets someone a DJ muted propose again, from the button on the message that muted them. Only DJs may.
+func (c *commands) OnUnmute(e *handler.ComponentEvent) error {
+	userID, err := snowflake.Parse(e.Vars["user"])
+	if err != nil {
+		return err
+	}
+	if refusal := c.refuseNonDJ(e.Ctx, *e.GuildID(), e.Member(), "Only DJs can unmute people"); refusal != nil {
+		return e.CreateMessage(*refusal)
+	}
+	note := "The mute is over already"
+	if c.Unmute(*e.GuildID(), userID) {
+		note = "Unmuted by " + discord.UserMention(e.User().ID)
+	}
+	update := ui.UpdateComponents(withNote(e.Message.Components, note)...)
+	update.AllowedMentions = &discord.AllowedMentions{}
+	return e.UpdateMessage(update)
+}
+
+// refuseNonDJ is the reply for members who aren't DJs, nil for DJs.
+func (c *commands) refuseNonDJ(ctx context.Context, guildID snowflake.ID, member *discord.ResolvedMember, message string) *discord.MessageCreate {
+	roleIDs, permissions := memberOf(member)
+	isDJ, err := c.MemberIsDJ(ctx, guildID, roleIDs, permissions)
+	if err != nil {
+		reply := ui.CreateErr("Failed to load settings", err)
+		return &reply
+	}
+	if !isDJ {
+		reply := ui.CreateError(message)
+		return &reply
+	}
+	return nil
+}
+
+// mutedList is a page of who DJs muted, with a menu to unmute them.
+func (c *commands) mutedList(ctx context.Context, guildID snowflake.ID, page int, notice string) ui.List {
+	mutes := c.Muted(guildID)
+	page, pages, start, end := ui.Paginate(len(mutes), page)
+	list := ui.List{
+		Title:  "Muted people",
+		Notice: notice,
+		Empty:  "Nobody is muted.",
+		Page:   page,
+		Pages:  pages,
+		PageID: func(page int) string { return fmt.Sprintf("/player/muted/%d", page) },
+	}
+	var options []discord.StringSelectMenuOption
+	for _, mute := range mutes[start:end] {
+		list.Lines = append(list.Lines, fmt.Sprintf("%s · ends %s", discord.UserMention(mute.UserID),
+			discord.FormattedTimestampMention(mute.Until.Unix(), discord.TimestampStyleRelative)))
+		// Menus can't show mentions, so they need the name.
+		name := mute.UserID.String()
+		if user, err := c.Discord.Rest.GetUser(mute.UserID, rest.WithCtx(ctx)); err == nil {
+			name = user.EffectiveName()
+		}
+		options = append(options, ui.Option(name, mute.UserID.String(), ""))
+	}
+	list.Selects = []ui.ListSelect{{CustomID: fmt.Sprintf("/player/unmute/%d", page), Placeholder: "Unmute someone", Options: options}}
+	return list
+}
+
+// OnPlayerMuted shows who DJs muted. Only DJs may see it.
+func (c *commands) OnPlayerMuted(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	if refusal := c.refuseNonDJ(e.Ctx, *e.GuildID(), e.Member(), "Only DJs can see who is muted"); refusal != nil {
+		return e.CreateMessage(*refusal)
+	}
+	return e.CreateMessage(ui.CreateList(c.mutedList(e.Ctx, *e.GuildID(), 0, "")))
+}
+
+func (c *commands) OnMutedPage(e *handler.ComponentEvent) error {
+	if refusal := c.refuseNonDJ(e.Ctx, *e.GuildID(), e.Member(), "Only DJs can see who is muted"); refusal != nil {
+		return e.CreateMessage(*refusal)
+	}
+	return e.UpdateMessage(ui.UpdateList(c.mutedList(e.Ctx, *e.GuildID(), pageVar(e.Vars), "")))
+}
+
+// OnUnmuteSelect unmutes who is picked in the menu of the muted list.
+func (c *commands) OnUnmuteSelect(e *handler.ComponentEvent) error {
+	if refusal := c.refuseNonDJ(e.Ctx, *e.GuildID(), e.Member(), "Only DJs can unmute people"); refusal != nil {
+		return e.CreateMessage(*refusal)
+	}
+	userID, err := snowflake.Parse(selected(e))
+	if err != nil {
+		return err
+	}
+	notice := "They weren't muted anymore"
+	if c.Unmute(*e.GuildID(), userID) {
+		notice = "Unmuted " + discord.UserMention(userID)
+	}
+	return e.UpdateMessage(ui.UpdateList(c.mutedList(e.Ctx, *e.GuildID(), pageVar(e.Vars), notice)))
+}
+
+// withNote returns a message's containers without their buttons and with a small note below.
+func withNote(components []discord.LayoutComponent, note string) []discord.LayoutComponent {
+	var noted []discord.LayoutComponent
+	for _, component := range components {
+		container, ok := component.(discord.ContainerComponent)
+		if !ok {
+			continue
+		}
+		var subs []discord.ContainerSubComponent
+		for _, sub := range container.Components {
+			if _, ok := sub.(discord.ActionRowComponent); !ok {
+				subs = append(subs, sub)
+			}
+		}
+		container.Components = append(subs, discord.NewTextDisplay("-# "+note))
+		noted = append(noted, container)
+	}
+	return noted
 }
 
 // OnPlayerDJMode turns DJ mode on or off. Only DJs may.

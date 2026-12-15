@@ -97,6 +97,14 @@ type DJMode struct {
 	// While it applies, what non-DJs do to the music becomes a Proposal a DJ approves or denies.
 	Active    bool       `json:"active"`
 	Proposals []Proposal `json:"proposals"`
+	// Muted are the users DJs keep from proposing. Only DJs get to see them.
+	Muted []Mute `json:"muted,omitempty"`
+}
+
+// Mute keeps a user from proposing anything until it ends.
+type Mute struct {
+	UserID snowflake.ID `json:"user_id"`
+	Until  time.Time    `json:"until"`
 }
 
 // Proposal is something a non-DJ wants to do to the music, waiting for a DJ.
@@ -193,6 +201,8 @@ const (
 	ActionProposalDeny PlayerAction = "proposal_deny"
 	// ActionProposalMute denies the Proposal and keeps who made it from proposing for a while. Only DJs may.
 	ActionProposalMute PlayerAction = "proposal_mute"
+	// ActionUnmute lets the muted Target propose again. Only DJs may.
+	ActionUnmute PlayerAction = "unmute"
 	// ActionDJMode turns the guild's DJ mode on or off, as Enabled says. Only DJs may.
 	ActionDJMode PlayerAction = "dj_mode"
 )
@@ -213,6 +223,8 @@ type PlayerCommand struct {
 	QueueType string   `json:"queue_type,omitempty"`
 	Proposal  string   `json:"proposal,omitempty"`
 	Enabled   bool     `json:"enabled,omitempty"`
+
+	Target snowflake.ID `json:"target,omitempty"`
 }
 
 // ErrorCode says why a request failed, so the backend can pick an HTTP status.

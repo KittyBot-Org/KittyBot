@@ -141,6 +141,7 @@ func (b *Bot) djSnapshot(ctx context.Context, guildID snowflake.ID, hasPlayer bo
 	mode := &botwire.DJMode{
 		Enabled:   settings.DjModeEnabled,
 		Proposals: b.proposals.list(guildID, time.Now()),
+		Muted:     b.proposals.muted(guildID, time.Now()),
 	}
 	if hasPlayer {
 		mode.Active = djModeApplies(settings, b.listeners(guildID))
@@ -266,6 +267,46 @@ func (s *proposalStore) decided(guildID snowflake.ID, userID snowflake.ID, verdi
 	from.muted = false
 	from.next = now.Add(pause)
 	s.setProposer(key, from)
+}
+
+// unmute lets a muted user propose again. It returns false when they weren't muted (any more).
+func (s *proposalStore) unmute(guildID snowflake.ID, userID snowflake.ID, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := proposerKey{guildID, userID}
+	from := s.proposers[key]
+	if !from.muted || !now.Before(from.next) {
+		return false
+	}
+	delete(s.proposers, key)
+	return true
+}
+
+// muted lists who is muted in the guild, whose mute ends first first.
+func (s *proposalStore) muted(guildID snowflake.ID, now time.Time) []botwire.Mute {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var mutes []botwire.Mute
+	for key, from := range s.proposers {
+		if key.guildID == guildID && from.muted && now.Before(from.next) {
+			mutes = append(mutes, botwire.Mute{UserID: key.userID, Until: from.next})
+		}
+	}
+	slices.SortFunc(mutes, func(a, b botwire.Mute) int { return a.Until.Compare(b.Until) })
+	return mutes
+}
+
+// mutesEnded lists the guilds where a mute ended after since.
+func (s *proposalStore) mutesEnded(since time.Time, now time.Time) []snowflake.ID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var guildIDs []snowflake.ID
+	for key, from := range s.proposers {
+		if from.muted && from.next.After(since) && !from.next.After(now) {
+			guildIDs = append(guildIDs, key.guildID)
+		}
+	}
+	return guildIDs
 }
 
 // setProposer stores who proposed. Callers hold mu.
@@ -645,8 +686,10 @@ func (b *Bot) DecideProposal(ctx context.Context, guildID snowflake.ID, id strin
 	decision := Decision{Proposal: p.Proposal}
 	var err error
 	outcome := "Denied by " + discord.UserMention(djID)
+	var buttons []discord.InteractiveComponent
 	if verdict == VerdictMute {
 		outcome += ", who muted their requests for " + formatWait(mutePause)
+		buttons = append(buttons, discord.NewSecondaryButton("Unmute", "/dj/unmute/"+p.UserID.String()))
 		for _, other := range b.proposals.dropUser(guildID, p.UserID) {
 			b.closeProposal(other, outcome)
 		}
@@ -668,10 +711,10 @@ func (b *Bot) DecideProposal(ctx context.Context, guildID snowflake.ID, id strin
 			outcome += " · " + decision.Message
 		}
 	}
-	decision.Update = ui.UpdateComponents(proposalOutcome(p, outcome)...)
+	decision.Update = ui.UpdateComponents(proposalOutcome(p, outcome, buttons...)...)
 	decision.Update.AllowedMentions = &discord.AllowedMentions{}
 	if editMessage {
-		b.closeProposal(p, outcome)
+		b.closeProposal(p, outcome, buttons...)
 	}
 	return decision, err
 }
@@ -740,12 +783,18 @@ func relocate(queue []string, index int, target string) int {
 func (b *Bot) sweepProposals() {
 	ticker := time.NewTicker(proposalSweepInterval)
 	defer ticker.Stop()
+	last := time.Now()
 	for {
 		select {
 		case <-b.ctx.Done():
 			return
 		case <-ticker.C:
 		}
+		now := time.Now()
+		for _, guildID := range b.proposals.mutesEnded(last, now) {
+			b.PlayerChanged(guildID)
+		}
+		last = now
 		expired, orphaned := b.proposals.sweep(time.Now(), func(guildID snowflake.ID) bool {
 			return b.Lavalink.ExistingPlayer(guildID) != nil
 		})
@@ -760,11 +809,11 @@ func (b *Bot) sweepProposals() {
 }
 
 // closeProposal shows the outcome on the proposal's Discord message, if it has one.
-func (b *Bot) closeProposal(p proposal, outcome string) {
+func (b *Bot) closeProposal(p proposal, outcome string, buttons ...discord.InteractiveComponent) {
 	if p.Token == "" && p.MessageID == 0 {
 		return
 	}
-	update := ui.UpdateComponents(proposalOutcome(p, outcome)...)
+	update := ui.UpdateComponents(proposalOutcome(p, outcome, buttons...)...)
 	update.AllowedMentions = &discord.AllowedMentions{}
 	var err error
 	if p.Token != "" {
@@ -802,11 +851,29 @@ func proposalComponents(p botwire.Proposal) []discord.LayoutComponent {
 	)}
 }
 
-// proposalOutcome shows what became of a proposal, without its buttons.
-func proposalOutcome(p proposal, outcome string) []discord.LayoutComponent {
-	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,
+// proposalOutcome shows what became of a proposal. buttons replace the ones to decide on it, if there are any.
+func proposalOutcome(p proposal, outcome string, buttons ...discord.InteractiveComponent) []discord.LayoutComponent {
+	components := []discord.ContainerSubComponent{
 		discord.NewTextDisplay(fmt.Sprintf("%s wanted to %s\n-# %s", discord.UserMention(p.UserID), p.Description, outcome)),
-	)}
+	}
+	if len(buttons) > 0 {
+		components = append(components, discord.NewActionRow(buttons...))
+	}
+	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
+}
+
+// Unmute lets a user a DJ muted propose again. It returns false when they weren't muted (any more).
+func (b *Bot) Unmute(guildID snowflake.ID, userID snowflake.ID) bool {
+	if !b.proposals.unmute(guildID, userID, time.Now()) {
+		return false
+	}
+	b.PlayerChanged(guildID)
+	return true
+}
+
+// Muted lists the users DJs muted in the guild, whose mute ends first first.
+func (b *Bot) Muted(guildID snowflake.ID) []botwire.Mute {
+	return b.proposals.muted(guildID, time.Now())
 }
 
 // PlayerStopped drops the guild's proposals once its player is gone, since there is nothing left to change.

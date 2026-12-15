@@ -25,6 +25,7 @@ var alwaysEphemeral = []string{
 	"/report",
 	"/Report message",
 	"/Report user",
+	"/player/muted",
 	"/playlists/list",
 	"/playlists/show",
 	"/playlists/create",

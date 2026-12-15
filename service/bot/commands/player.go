@@ -180,6 +180,10 @@ var playerCommand = discord.SlashCommandCreate{
 			},
 		},
 		discord.ApplicationCommandOptionSubCommand{
+			Name:        "muted",
+			Description: "Shows who DJs muted, so they can't ask for anything, and lets DJs unmute them",
+		},
+		discord.ApplicationCommandOptionSubCommand{
 			Name:        "forward",
 			Description: "Forwards the current song by the given number of seconds",
 			Options: []discord.ApplicationCommandOption{

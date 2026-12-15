@@ -314,6 +314,22 @@ func TestMute(t *testing.T) {
 	if err := store.wait(1, 11, now.Add(proposalPause)); err != nil {
 		t.Errorf("muting hit someone else: %v", err)
 	}
+	if mutes := store.muted(1, now); len(mutes) != 1 || mutes[0].UserID != 10 || !mutes[0].Until.Equal(now.Add(mutePause)) {
+		t.Errorf("muted = %v", mutes)
+	}
+	if len(store.muted(2, now)) != 0 || len(store.muted(1, now.Add(mutePause))) != 0 {
+		t.Error("lists mutes of another server, or ones that ended")
+	}
+	if ended := store.mutesEnded(now, now.Add(mutePause)); len(ended) != 1 || len(store.mutesEnded(now.Add(mutePause), now.Add(2*mutePause))) != 0 {
+		t.Errorf("a mute ends once, got %v", ended)
+	}
+	// Unmuting lets them propose right away, once.
+	if !store.unmute(1, 10, now) || store.wait(1, 10, now) != nil {
+		t.Error("still muted after unmuting")
+	}
+	if store.unmute(1, 10, now) {
+		t.Error("unmuted someone who isn't muted")
+	}
 	// It is only for the server it happened in.
 	if err := store.wait(2, 10, now); err != nil {
 		t.Errorf("muted in another server: %v", err)

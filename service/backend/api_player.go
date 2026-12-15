@@ -27,7 +27,7 @@ const streamKeepAlive = 20 * time.Second
 // playerView is a guild's player with what the page needs around it.
 type playerView struct {
 	Player *botwire.Player `json:"player"`
-	// Users are the song requesters and the users with proposals waiting for a DJ, by id.
+	// Users are the song requesters, the users with proposals waiting for a DJ and, for DJs, the muted ones, by id.
 	Users map[string]userInfo `json:"users"`
 	// UserVoiceChannelID is the voice channel the user is in, which play joins.
 	UserVoiceChannelID Snowflake `json:"user_voice_channel_id"`
@@ -65,9 +65,20 @@ func (s *Server) newPlayerView(r *http.Request, guildID snowflake.ID, userID sno
 	}
 	addUser(player.Track)
 	if player.DJ != nil {
+		userIDs := make([]snowflake.ID, 0, len(player.DJ.Proposals)+len(player.DJ.Muted))
 		for _, proposal := range player.DJ.Proposals {
-			if _, ok := view.Users[proposal.UserID.String()]; !ok {
-				view.Users[proposal.UserID.String()] = s.userInfoOf(r, proposal.UserID)
+			userIDs = append(userIDs, proposal.UserID)
+		}
+		if viewerDJ {
+			for _, mute := range player.DJ.Muted {
+				userIDs = append(userIDs, mute.UserID)
+			}
+		} else {
+			view.Player = withoutMutes(player)
+		}
+		for _, id := range userIDs {
+			if _, ok := view.Users[id.String()]; !ok {
+				view.Users[id.String()] = s.userInfoOf(r, id)
 			}
 		}
 	}
@@ -78,6 +89,14 @@ func (s *Server) newPlayerView(r *http.Request, guildID snowflake.ID, userID sno
 		addUser(&player.History[i])
 	}
 	return view
+}
+
+// withoutMutes is the player for people who aren't DJs, who don't get to see who is muted.
+func withoutMutes(player *botwire.Player) *botwire.Player {
+	stripped, dj := *player, *player.DJ
+	dj.Muted = nil
+	stripped.DJ = &dj
+	return &stripped
 }
 
 // playerStatus is the HTTP status for a failed player request.
@@ -212,6 +231,8 @@ type playerCommandBody struct {
 	QueueType string   `json:"queue_type"`
 	Proposal  string   `json:"proposal"`
 	Enabled   bool     `json:"enabled"`
+
+	Target snowflake.ID `json:"target"`
 }
 
 var playerActions = map[botwire.PlayerAction]bool{
@@ -234,6 +255,7 @@ var playerActions = map[botwire.PlayerAction]bool{
 	botwire.ActionProposalApprove: true,
 	botwire.ActionProposalDeny:    true,
 	botwire.ActionProposalMute:    true,
+	botwire.ActionUnmute:          true,
 	botwire.ActionDJMode:          true,
 }
 
@@ -276,6 +298,7 @@ func (s *Server) handlePlayerCommand(w http.ResponseWriter, r *http.Request, cur
 		QueueType: body.QueueType,
 		Proposal:  body.Proposal,
 		Enabled:   body.Enabled,
+		Target:    body.Target,
 	})
 	if err != nil {
 		writeBotError(w, r, err)

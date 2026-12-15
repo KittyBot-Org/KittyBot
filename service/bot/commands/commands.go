@@ -53,6 +53,10 @@ func New(b *bot.Bot) handler.Router {
 	router.Route("/player", func(r handler.Router) {
 		// DJ mode can be turned off and on without a player.
 		r.SlashCommand("/dj-mode", cmds.OnPlayerDJMode)
+		// So can looking at who DJs muted.
+		r.SlashCommand("/muted", cmds.OnPlayerMuted)
+		r.Component("/muted/{page}", cmds.OnMutedPage)
+		r.Component("/unmute/{page}", cmds.OnUnmuteSelect)
 		r.Group(func(r handler.Router) {
 			r.Use(cmds.OnHasPlayer)
 			r.Use(cmds.OnDJMode)
@@ -76,6 +80,7 @@ func New(b *bot.Bot) handler.Router {
 	})
 	// The approve and deny buttons of a proposal, which non-DJs make while DJ mode applies.
 	router.Component("/dj/proposal/{id}/{decision}", cmds.OnProposalDecision)
+	router.Component("/dj/unmute/{user}", cmds.OnUnmute)
 	router.Route("/filter", func(r handler.Router) {
 		r.Use(cmds.OnHasPlayer)
 		r.Use(cmds.OnDJMode)
