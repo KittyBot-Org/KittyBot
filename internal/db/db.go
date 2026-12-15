@@ -21,8 +21,9 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// migrationLockID is the postgres advisory lock key held while migrating.
-const migrationLockID = 7_237_427_041
+// migrationLockID is the postgres advisory lock key held while migrating. It is an int64, since it doesn't fit an
+// int on 32-bit builds like arm/v7.
+const migrationLockID int64 = 7_237_427_041
 
 type Config struct {
 	Host     string `toml:"host"`
