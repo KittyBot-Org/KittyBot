@@ -3,6 +3,7 @@
 [![KittyBot Version](https://img.shields.io/github/v/tag/KittyBot-Org/KittyBot?label=release)](https://github.com/KittyBot-Org/KittyBot/releases/latest)
 [![Docker](https://github.com/KittyBot-Org/KittyBot/actions/workflows/docker.yml/badge.svg)](https://github.com/KittyBot-Org/KittyBot/actions/workflows/docker.yml)
 [![KittyBot Support Guild](https://discordapp.com/api/guilds/608506410803658753/embed.png?style=shield)](https://discord.gg/sD3ABd5)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/topi3141)
 
 [![Website Banner](.github/banner.png)](https://kittybot.de)
 
