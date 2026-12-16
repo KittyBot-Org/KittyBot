@@ -37,6 +37,10 @@ They need [PostgreSQL](https://www.postgresql.org), NATS, and [Lavalink](https:/
 [LavaQueue](https://github.com/topi314/LavaQueue) and [LavaSrc](https://github.com/topi314/LavaSrc) plugins.
 The bot and the backend share the database and run its migrations on start.
 
+This is how it all works together. Dashed means there can be more of it.
+
+[![Overview of the services and what they talk to](.github/services.png)](.github/services.png)
+
 ## Running it
 
 Copy each example config without the `example.` prefix, fill it in, and start the services in this order:
