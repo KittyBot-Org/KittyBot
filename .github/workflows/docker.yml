@@ -143,5 +143,6 @@ jobs:
         with:
           url: ${{ env.DEPLOY_URL }}
           method: "POST"
-          timeout: 60000
+          # Watchtower answers once it is done, which takes a while when the server downloads the images slowly.
+          timeout: 300000
           customHeaders: '{"Authorization": "Bearer ${{ secrets.DEPLOY_TOKEN }}"}'
