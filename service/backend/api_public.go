@@ -28,7 +28,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 
 // botApplication returns the bot's application, cached for a while.
 func (s *Server) botApplication(ctx context.Context) (discord.Application, error) {
-	return s.application.get("", func() (discord.Application, error) {
+	return s.application.Get("", func() (discord.Application, error) {
 		application, err := s.Rest.GetBotApplicationInfo(rest.WithCtx(ctx))
 		if err != nil {
 			return discord.Application{}, err
@@ -75,7 +75,7 @@ type stats struct {
 }
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
-	info, err := s.stats.get("", func() (stats, error) {
+	info, err := s.stats.Get("", func() (stats, error) {
 		info := stats{
 			Guilds:  s.Cache.GuildsLen(),
 			Library: "disgo " + disgo.Version,
@@ -183,7 +183,7 @@ type rawOption struct {
 }
 
 func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
-	commands, err := s.commands.get("", func() ([]discord.ApplicationCommand, error) {
+	commands, err := s.commands.Get("", func() ([]discord.ApplicationCommand, error) {
 		return s.Rest.GetGlobalCommands(s.ApplicationID, false, rest.WithCtx(r.Context()))
 	})
 	if err != nil {

@@ -101,7 +101,17 @@ func (s *Server) guildOf(r *http.Request, current *session, info login) (guildAc
 
 // requireGuild answers unless the user has at least the given access to the guild in the path.
 func (s *Server) requireGuild(min access, h func(w http.ResponseWriter, r *http.Request, current *session, info login, guild guildAccess)) http.HandlerFunc {
-	return s.requireLogin(func(w http.ResponseWriter, r *http.Request, current *session, info login) {
+	return s.requireGuildAge(false, min, h)
+}
+
+// requirePlayer is requireGuild for the music player, which everyone in the guild may open. It accepts an older login, so
+// the buttons react fast.
+func (s *Server) requirePlayer(h func(w http.ResponseWriter, r *http.Request, current *session, info login, guild guildAccess)) http.HandlerFunc {
+	return s.requireGuildAge(true, accessMember, h)
+}
+
+func (s *Server) requireGuildAge(stale bool, min access, h func(w http.ResponseWriter, r *http.Request, current *session, info login, guild guildAccess)) http.HandlerFunc {
+	return s.requireLoginAge(stale, func(w http.ResponseWriter, r *http.Request, current *session, info login) {
 		guild, status, message := s.guildOf(r, current, info)
 		if status != 0 {
 			writeError(w, status, message)

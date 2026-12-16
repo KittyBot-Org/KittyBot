@@ -73,9 +73,9 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.HandleFunc("PUT /api/guilds/{guild}/playlists/{playlist}", s.requireGuild(accessMember, s.handleShareGuildPlaylist))
 	mux.HandleFunc("DELETE /api/guilds/{guild}/playlists/{playlist}", s.requireGuild(accessMember, s.handleUnshareGuildPlaylist))
 
-	mux.HandleFunc("GET /api/guilds/{guild}/player", s.requireGuild(accessMember, s.handlePlayer))
-	mux.HandleFunc("GET /api/guilds/{guild}/player/events", s.requireGuild(accessMember, s.handlePlayerEvents))
-	mux.HandleFunc("POST /api/guilds/{guild}/player/{action}", s.requireGuild(accessMember, s.handlePlayerCommand))
+	mux.HandleFunc("GET /api/guilds/{guild}/player", s.requirePlayer(s.handlePlayer))
+	mux.HandleFunc("GET /api/guilds/{guild}/player/events", s.requirePlayer(s.handlePlayerEvents))
+	mux.HandleFunc("POST /api/guilds/{guild}/player/{action}", s.requirePlayer(s.handlePlayerCommand))
 
 	mux.HandleFunc("GET /api/dev/guilds", s.requireLogin(s.handleDevGuilds))
 

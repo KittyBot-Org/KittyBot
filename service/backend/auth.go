@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,8 +18,10 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/nats-io/nats.go"
 	"github.com/topi314/tint"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
 )
 
@@ -159,7 +163,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		if err := s.Database.DeleteSession(r.Context(), current.ID); err != nil {
 			slog.ErrorContext(r.Context(), "failed to delete session", tint.Err(err))
 		}
-		s.logins.forget(current.ID)
+		s.logins.Forget(current.ID)
 	}
 	s.clearCookie(w, sessionCookie, "/")
 	w.WriteHeader(http.StatusNoContent)
@@ -229,12 +233,43 @@ type login struct {
 	Guilds []discord.OAuth2Guild
 }
 
+// onMemberChanged forgets the logins of those whose roles or permissions changed.
+func (s *Server) onMemberChanged(msg *nats.Msg) {
+	var changed botwire.MemberChanged
+	if err := json.Unmarshal(msg.Data, &changed); err != nil {
+		slog.Error("failed to read a member change", tint.Err(err))
+		return
+	}
+	s.logins.ForgetFunc(func(_ string, info login) bool {
+		if changed.UserID != 0 {
+			return info.User.ID == changed.UserID
+		}
+		return slices.ContainsFunc(info.Guilds, func(guild discord.OAuth2Guild) bool { return guild.ID == changed.GuildID })
+	})
+}
+
 // errLoginExpired means Discord no longer accepts the session's token.
 var errLoginExpired = errors.New("login expired")
 
-// login returns the session's user and guilds, cached for a minute: Discord rate limits these hard.
-func (s *Server) login(ctx context.Context, current *session) (login, error) {
-	return s.logins.get(current.ID, func() (login, error) {
+const (
+	// staleLoginAge is how old a login may be for the music player, on top of the minute it is kept. Its buttons would feel slow
+	// if every click after a break waited for Discord, and the bot checks itself who may do what.
+	staleLoginAge = 10 * time.Minute
+	// discordTimeout is how long a lookup several requests wait for may take.
+	discordTimeout = 10 * time.Second
+)
+
+// login returns the session's user and guilds, cached for a minute: Discord rate limits these hard. With stale, an older
+// answer is fine and gets renewed for the next request.
+func (s *Server) login(ctx context.Context, current *session, stale bool) (login, error) {
+	get := s.logins.Get
+	if stale {
+		get = s.logins.GetStale
+	}
+	return get(current.ID, func() (login, error) {
+		// Others wait for this too, so it doesn't end with the request.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discordTimeout)
+		defer cancel()
 		if current.AccessToken == "" {
 			// Only the dev login makes sessions without a token; other builds don't trust them.
 			if !devBuild {
@@ -278,13 +313,18 @@ func (s *Server) devLogin(ctx context.Context, current *session) (login, error) 
 
 // requireLogin answers 401 unless someone is logged in, and hands their session and login to h.
 func (s *Server) requireLogin(h func(w http.ResponseWriter, r *http.Request, current *session, info login)) http.HandlerFunc {
+	return s.requireLoginAge(false, h)
+}
+
+// requireLoginAge is requireLogin, where stale accepts an older login, see login.
+func (s *Server) requireLoginAge(stale bool, h func(w http.ResponseWriter, r *http.Request, current *session, info login)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		current := sessionFrom(r.Context())
 		if current == nil {
 			writeError(w, http.StatusUnauthorized, "Please log in")
 			return
 		}
-		info, err := s.login(r.Context(), current)
+		info, err := s.login(r.Context(), current, stale)
 		if errors.Is(err, errLoginExpired) {
 			s.clearCookie(w, sessionCookie, "/")
 			writeError(w, http.StatusUnauthorized, "Please log in again")

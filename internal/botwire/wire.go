@@ -27,6 +27,9 @@ const (
 	SubjectPlayerWatch = "kittybot.bot.player.watch"
 	// SubjectSettingsChanged is published by the backend when someone saved a guild's settings on the website.
 	SubjectSettingsChanged = "kittybot.bot.settings_changed"
+	// SubjectMemberChanged is published by the bots when someone's roles or permissions changed, so the backend asks Discord
+	// about them again.
+	SubjectMemberChanged = "kittybot.bot.member_changed"
 	// subjectPlayerEvents is the prefix of the subject the bot publishes a guild's player on when it changes.
 	subjectPlayerEvents = "kittybot.bot.player.events."
 )
@@ -63,6 +66,12 @@ const WatchInterval = 30 * time.Second
 // SettingsChanged says whose settings were saved.
 type SettingsChanged struct {
 	GuildID snowflake.ID `json:"guild_id"`
+}
+
+// MemberChanged says who changed. UserID is 0 when it may be anyone in the guild.
+type MemberChanged struct {
+	GuildID snowflake.ID `json:"guild_id"`
+	UserID  snowflake.ID `json:"user_id"`
 }
 
 // StatsRequest asks for the bot's numbers. With Ping set, it also measures how fast the Lavalink nodes answer. With

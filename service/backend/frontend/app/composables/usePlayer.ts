@@ -2,7 +2,7 @@ import type { PlayerView } from "~/utils/types";
 
 // usePlayer follows a guild's player live over server-sent events, and sends it commands.
 export function usePlayer(guildID: Ref<string>) {
-  const view = ref<PlayerView | null>(null);
+  const view = shallowRef<PlayerView | null>(null);
   // receivedAt is when view arrived; the bot sends the position as of sending it.
   const receivedAt = ref(0);
   const connected = ref(false);
@@ -77,8 +77,26 @@ export function usePlayer(guildID: Ref<string>) {
   const { run, pending } = useApiAction();
   const toast = useToast();
 
+  // pauseNow shows a pause or resume before KittyBot answers, and returns how to take that back.
+  function pauseNow(paused: boolean): () => void {
+    const before = view.value;
+    if (!before?.player?.track || before.player.paused === paused) return () => {};
+    const shown = { ...before, player: { ...before.player, paused, position: position.value } };
+    const since = receivedAt.value;
+    update(shown);
+    return () => {
+      // A newer view from KittyBot knows better.
+      if (view.value === shown) {
+        view.value = before;
+        receivedAt.value = since;
+      }
+    };
+  }
+
   async function command(action: string, body: Record<string, unknown> = {}) {
     const asksDJ = !!view.value?.player?.dj?.active && !view.value.viewer_dj;
+    // When a DJ has to approve it first, nothing changes yet.
+    const undo = (action === "pause" || action === "resume") && !asksDJ ? pauseNow(action === "pause") : undefined;
     const result = await run(() => $fetch<{ message: string; view: PlayerView }>(`/api/guilds/${guildID.value}/player/${action}`, { method: "POST", body }));
     if (result) {
       update(result.view);
@@ -86,6 +104,8 @@ export function usePlayer(guildID: Ref<string>) {
       if (result.message && (action === "like" || asksDJ)) {
         toast.add({ title: result.message, icon: "i-lucide-music" });
       }
+    } else {
+      undo?.();
     }
     return result;
   }

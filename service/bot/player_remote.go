@@ -427,11 +427,11 @@ func (b *Bot) remotePlay(ctx context.Context, command botwire.PlayerCommand) (st
 	}
 
 	// While DJ mode applies, a DJ decides about what others add.
-	roleIDs, permissions, err := b.remoteMember(ctx, command.GuildID, command.UserID)
+	mayControl, err := b.remoteMayControl(ctx, command.GuildID, command.UserID)
 	if err != nil {
 		return "", err
 	}
-	if !b.MayControl(ctx, command.GuildID, roleIDs, permissions) {
+	if !mayControl {
 		proposal, created, err := b.ProposeTracks(ctx, command.GuildID, command.UserID, Ask{ChannelID: channelID}, tracks, description)
 		if err != nil {
 			return "", err
@@ -519,11 +519,11 @@ func (b *Bot) remoteControl(ctx context.Context, command botwire.PlayerCommand) 
 	if err := b.CheckVoice(command.GuildID, command.UserID); err != nil {
 		return "", err
 	}
-	roleIDs, permissions, err := b.remoteMember(ctx, command.GuildID, command.UserID)
+	mayControl, err := b.remoteMayControl(ctx, command.GuildID, command.UserID)
 	if err != nil {
 		return "", err
 	}
-	if b.MayControl(ctx, command.GuildID, roleIDs, permissions) {
+	if mayControl {
 		return b.RunPlayerCommand(ctx, command)
 	}
 
@@ -803,20 +803,74 @@ func (b *Bot) moveQueueTrack(ctx context.Context, node *disgolink.Node, guildID 
 	return setQueue(ctx, node, guildID, tracks)
 }
 
+const (
+	// remoteMemberAge is how long the bot trusts what Discord said about a member, and remoteMemberStale how much longer while
+	// it asks again in the background. Asking takes longer than everything else a click does together. When Discord tells
+	// about a change, it is forgotten right away, see onMemberChange.
+	remoteMemberAge   = 30 * time.Second
+	remoteMemberStale = 5 * time.Minute
+)
+
+type remoteMemberKey struct {
+	guildID snowflake.ID
+	userID  snowflake.ID
+}
+
+type remoteMember struct {
+	roleIDs     []snowflake.ID
+	permissions discord.Permissions
+}
+
 // remoteMember looks the member's roles and permissions up over REST, since the website's requests come without them.
 func (b *Bot) remoteMember(ctx context.Context, guildID snowflake.ID, userID snowflake.ID) ([]snowflake.ID, discord.Permissions, error) {
+	found, err := b.remoteMembers.GetStale(remoteMemberKey{guildID, userID}, func() (remoteMember, error) {
+		// Others wait for this too, so it doesn't end with the request.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return b.loadRemoteMember(ctx, guildID, userID)
+	})
+	return found.roleIDs, found.permissions, err
+}
+
+func (b *Bot) loadRemoteMember(ctx context.Context, guildID snowflake.ID, userID snowflake.ID) (remoteMember, error) {
+	var (
+		wg             sync.WaitGroup
+		permissions    discord.Permissions
+		permissionsErr error
+	)
+	wg.Go(func() {
+		permissions, permissionsErr = b.Discord.Rest.GetGuildMemberPermissions(guildID, userID, rest.WithCtx(ctx))
+	})
 	member, err := b.Discord.Rest.GetMember(guildID, userID, rest.WithCtx(ctx))
+	wg.Wait()
 	if rest.IsJSONErrorCode(err, rest.JSONErrorCodeUnknownMember) {
-		return nil, 0, playerError(botwire.ErrorForbidden, "You are not a member of this server")
+		return remoteMember{}, playerError(botwire.ErrorForbidden, "You are not a member of this server")
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("get member: %w", err)
+		return remoteMember{}, fmt.Errorf("get member: %w", err)
 	}
-	permissions, err := b.Discord.Rest.GetGuildMemberPermissions(guildID, userID, rest.WithCtx(ctx))
+	if permissionsErr != nil {
+		return remoteMember{}, fmt.Errorf("get member permissions: %w", permissionsErr)
+	}
+	return remoteMember{roleIDs: member.RoleIDs, permissions: permissions}, nil
+}
+
+// remoteMayControl is MayControl for the website's user. It only looks the member up when it matters who they are. The
+// backend made sure already that they are in the guild.
+func (b *Bot) remoteMayControl(ctx context.Context, guildID snowflake.ID, userID snowflake.ID) (bool, error) {
+	settings, err := b.Database.GuildSettings(ctx, int64(guildID))
 	if err != nil {
-		return nil, 0, fmt.Errorf("get member permissions: %w", err)
+		slog.ErrorContext(ctx, "failed to load guild settings", slog.String("guild_id", guildID.String()), tint.Err(err))
+		return true, nil
 	}
-	return member.RoleIDs, permissions, nil
+	if !djModeApplies(settings, b.listeners(guildID)) {
+		return true, nil
+	}
+	roleIDs, permissions, err := b.remoteMember(ctx, guildID, userID)
+	if err != nil {
+		return false, err
+	}
+	return IsDJMember(settings.DjRoleID, roleIDs, permissions), nil
 }
 
 // remoteIsDJ reports whether the website's user is a DJ, looking the member up over REST.

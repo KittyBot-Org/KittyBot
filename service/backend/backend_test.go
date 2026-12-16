@@ -5,8 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/nats-io/nats.go"
+
+	"github.com/kittybot-org/kittybot/internal/ttlcache"
 )
 
 func TestAccessFor(t *testing.T) {
@@ -148,29 +153,29 @@ func TestVoteUserID(t *testing.T) {
 	}
 }
 
-func TestTTLCacheLoadsOnce(t *testing.T) {
-	cache := newTTLCache[string, int](0)
-	calls := 0
-	load := func() (int, error) {
-		calls++
-		return 42, nil
-	}
-	for range 3 {
-		if value, err := cache.get("answer", load); err != nil || value != 42 {
-			t.Fatalf("get = %d, %v", value, err)
+func TestMemberChangedForgetsLogins(t *testing.T) {
+	s := &Server{logins: ttlcache.New[string, login](time.Hour)}
+	asked := func() string {
+		names := ""
+		for name, userID := range map[string]snowflake.ID{"a": 1, "b": 2} {
+			_, _ = s.logins.Get(name, func() (login, error) {
+				names += name
+				return login{User: discord.User{ID: userID}, Guilds: []discord.OAuth2Guild{{ID: 10}}}, nil
+			})
 		}
+		return names
 	}
-	// A zero TTL expires at once, so every get loads again.
-	if calls != 3 {
-		t.Fatalf("loaded %d times with a zero TTL, want 3", calls)
+	asked()
+	s.onMemberChanged(&nats.Msg{Data: []byte(`{"guild_id":"10","user_id":"2"}`)})
+	if got := asked(); got != "b" {
+		t.Errorf("asked again about %q after b changed", got)
 	}
-
-	cache = newTTLCache[string, int](1 << 62)
-	calls = 0
-	for range 3 {
-		_, _ = cache.get("answer", load)
+	s.onMemberChanged(&nats.Msg{Data: []byte(`{"guild_id":"11","user_id":"0"}`)})
+	if got := asked(); got != "" {
+		t.Errorf("asked again about %q after another guild changed", got)
 	}
-	if calls != 1 {
-		t.Fatalf("loaded %d times, want 1", calls)
+	s.onMemberChanged(&nats.Msg{Data: []byte(`{"guild_id":"10","user_id":"0"}`)})
+	if got := asked(); len(got) != 2 {
+		t.Errorf("asked again about %q after the guild changed", got)
 	}
 }

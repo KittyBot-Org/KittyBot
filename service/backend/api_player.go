@@ -128,7 +128,7 @@ const shardCountAge = 30 * time.Second
 
 // shardOf is the shard a guild is on, which says which bot to ask about its player.
 func (s *Server) shardOf(ctx context.Context, guildID snowflake.ID) (int, error) {
-	count, err := s.shardCount.get("", func() (int, error) {
+	count, err := s.shardCount.Get("", func() (int, error) {
 		info, err := gatewaywire.RequestInfo(ctx, s.NATS)
 		if err != nil {
 			return 0, err

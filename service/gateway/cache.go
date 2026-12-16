@@ -52,6 +52,15 @@ func (c *Cache) Handle(event gateway.EventData) {
 		c.AddMember(e.Member)
 	case gateway.EventGuildMemberUpdate:
 		c.AddMember(e.Member)
+	case gateway.EventInteractionCreate:
+		// Every command and button comes with the member's current roles. Only those someone asked about are kept.
+		if member, guildID := e.Member(), e.GuildID(); member != nil && guildID != nil {
+			if _, known := c.Member(*guildID, member.User.ID); known {
+				current := member.Member
+				current.GuildID = *guildID
+				c.AddMember(current)
+			}
+		}
 	case gateway.EventGuildMemberRemove:
 		c.RemoveMember(e.GuildID, e.User.ID)
 	case gateway.EventVoiceStateUpdate:

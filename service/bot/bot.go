@@ -26,6 +26,7 @@ import (
 	"github.com/kittybot-org/kittybot/internal/moderation"
 	"github.com/kittybot-org/kittybot/internal/otel"
 	"github.com/kittybot-org/kittybot/internal/shards"
+	"github.com/kittybot-org/kittybot/internal/ttlcache"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -41,6 +42,7 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		watched:         map[snowflake.ID]time.Time{},
 		pending:         map[snowflake.ID]bool{},
 		aloneLeaveAfter: aloneLeaveAfter,
+		remoteMembers:   ttlcache.NewStale[remoteMemberKey, remoteMember](remoteMemberAge, remoteMemberStale),
 		failover:        failover{grace: nodeGrace, hold: playerHoldTime},
 	}
 
@@ -150,6 +152,8 @@ type Bot struct {
 	aloneLeaveAfter time.Duration
 	// voiceStatuses are what the bot shows as the status of its voice channels.
 	voiceStatuses voiceStatuses
+	// remoteMembers are the website's users the bot asked Discord about.
+	remoteMembers *ttlcache.Cache[remoteMemberKey, remoteMember]
 	// showsStatus replaces the database for the voice status setting in tests.
 	showsStatus func() bool
 	// timeoutOff are the guilds whose player goes on when everyone leaves, see TimeoutOff.

@@ -19,10 +19,12 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/topi314/tint"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/cacheclient"
 	"github.com/kittybot-org/kittybot/internal/db"
 	"github.com/kittybot-org/kittybot/internal/moderation"
 	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/ttlcache"
 )
 
 type Server struct {
@@ -44,21 +46,21 @@ type Server struct {
 	cancel        context.CancelFunc
 
 	// users caches the Discord users the website shows, like reported members and song requesters.
-	users *ttlCache[snowflake.ID, discord.User]
+	users *ttlcache.Cache[snowflake.ID, discord.User]
 	// logins caches what Discord says about a login: the user and their guilds.
-	logins *ttlCache[string, login]
+	logins *ttlcache.Cache[string, login]
 	// stats caches the numbers the home page shows, which take a walk over every guild.
-	stats *ttlCache[string, stats]
+	stats *ttlcache.Cache[string, stats]
 	// status caches how everything is doing for the status page, shortly, since it is about right now.
-	status  *ttlCache[string, serviceStatus]
+	status  *ttlcache.Cache[string, serviceStatus]
 	started time.Time
 	// shardCount caches how many shards there are, and lastShardCount is the last known number.
-	shardCount     *ttlCache[string, int]
+	shardCount     *ttlcache.Cache[string, int]
 	lastShardCount atomic.Int64
 	// commands caches the bot's application commands.
-	commands *ttlCache[string, []discord.ApplicationCommand]
+	commands *ttlcache.Cache[string, []discord.ApplicationCommand]
 	// application caches the bot's application, which says whether it has the Server Members intent.
-	application *ttlCache[string, discord.Application]
+	application *ttlcache.Cache[string, discord.Application]
 }
 
 func New(cfg Config, version string, commit string) (*Server, error) {
@@ -127,14 +129,14 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 		secureCookies: publicURL.Scheme == "https",
 		ctx:           ctx,
 		cancel:        cancel,
-		users:         newTTLCache[snowflake.ID, discord.User](10 * time.Minute),
-		shardCount:    newTTLCache[string, int](shardCountAge),
-		logins:        newTTLCache[string, login](time.Minute),
-		stats:         newTTLCache[string, stats](time.Minute),
-		status:        newTTLCache[string, serviceStatus](5 * time.Second),
+		users:         ttlcache.NewStale[snowflake.ID, discord.User](10*time.Minute, 24*time.Hour),
+		shardCount:    ttlcache.New[string, int](shardCountAge),
+		logins:        ttlcache.NewStale[string, login](time.Minute, staleLoginAge),
+		stats:         ttlcache.New[string, stats](time.Minute),
+		status:        ttlcache.New[string, serviceStatus](5 * time.Second),
 		started:       time.Now(),
-		commands:      newTTLCache[string, []discord.ApplicationCommand](10 * time.Minute),
-		application:   newTTLCache[string, discord.Application](10 * time.Minute),
+		commands:      ttlcache.New[string, []discord.ApplicationCommand](10 * time.Minute),
+		application:   ttlcache.New[string, discord.Application](10 * time.Minute),
 	}, nil
 }
 
@@ -149,6 +151,9 @@ func (s *Server) Start() error {
 		ReadHeaderTimeout: 10 * time.Second,
 		// No write timeout: the player streams its events for as long as the page is open.
 		IdleTimeout: 2 * time.Minute,
+	}
+	if _, err = s.NATS.Subscribe(botwire.SubjectMemberChanged, s.onMemberChanged); err != nil {
+		return fmt.Errorf("failed to listen for member changes: %w", err)
 	}
 	go s.cleanupSessions()
 	go func() {
@@ -199,7 +204,11 @@ func (s *Server) isDev(userID snowflake.ID) bool {
 
 // user returns a Discord user, cached for a while.
 func (s *Server) user(ctx context.Context, userID snowflake.ID) (discord.User, error) {
-	return s.users.get(userID, func() (discord.User, error) {
+	// Names and avatars rarely change, so an old one is better than waiting for Discord.
+	return s.users.GetStale(userID, func() (discord.User, error) {
+		// Others wait for this too, so it doesn't end with the request.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discordTimeout)
+		defer cancel()
 		user, err := s.Rest.GetUser(userID, rest.WithCtx(ctx))
 		if err != nil {
 			return discord.User{}, err

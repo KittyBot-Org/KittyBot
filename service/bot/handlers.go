@@ -12,6 +12,7 @@ import (
 )
 
 func (b *Bot) OnDiscordEvent(event bot.Event) {
+	b.onMemberChange(event)
 	switch e := event.(type) {
 	case *events.VoiceServerUpdate:
 		slog.Debug("received voice server update")

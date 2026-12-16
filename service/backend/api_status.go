@@ -55,7 +55,7 @@ type partStatus struct {
 // handleStatus needs no login, so it says nothing about what is played or where.
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	// A part that doesn't answer is a result here, so this never fails.
-	status, _ := s.status.get("", func() (serviceStatus, error) { return s.loadStatus(), nil })
+	status, _ := s.status.Get("", func() (serviceStatus, error) { return s.loadStatus(), nil })
 	writeJSON(w, http.StatusOK, status)
 }
 
