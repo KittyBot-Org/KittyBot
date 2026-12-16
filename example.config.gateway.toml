@@ -20,8 +20,11 @@ token = '...'
 nats_url = 'nats://127.0.0.1:4222'
 host = '0.0.0.0'
 port = 8081
+# Which shards this gateway opens, as a list of shards and ranges like '0-3, 7'. Leave it at 'all' with a single gateway.
+# With several gateways, every shard needs exactly one.
+shards = 'all'
 # How many shards to split the servers into. 0 uses what Discord recommends, which grows with the bot.
-# Set it when several bots share the shards, all of them need the same number.
+# Set it when several gateways or bots share the shards, all of them need the same number.
 shard_count = 0
 # Requests the Server Members intent. Enable it in the Developer Portal first.
 privileged_intents = false

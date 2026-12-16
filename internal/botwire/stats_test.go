@@ -1,6 +1,7 @@
 package botwire
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -18,7 +19,7 @@ func TestMergeStats(t *testing.T) {
 	if !both.complete() || !both.Handles(2) || both.Players != 5 || both.Commands != 5 || both.Commit != "old" || both.Bots != 2 {
 		t.Errorf("both = %+v", both)
 	}
-	if len(both.Nodes) != 2 || both.Nodes[0] != (NodeStatus{Name: "a", Online: true, Uptime: 9}) || !both.Nodes[1].Online {
+	if len(both.Nodes) != 2 || !both.Nodes[0].Online || both.Nodes[0].Uptime != 9 || !both.Nodes[1].Online {
 		t.Errorf("nodes = %+v", both.Nodes)
 	}
 	// A bot without shards handles all of them.
@@ -27,5 +28,22 @@ func TestMergeStats(t *testing.T) {
 	}
 	if none := MergeStats(nil); none.complete() || none.Handles(0) {
 		t.Errorf("none = %+v", none)
+	}
+}
+
+// Several bots use the same node, maybe under different names, and each only counts its own players.
+func TestMergeSharedNodes(t *testing.T) {
+	responses := []StatsResponse{
+		{Shards: []int{0}, ShardCount: 2, Nodes: []NodeStatus{{Name: "node1", Address: "one:2333", Players: 2}, {Name: "node2", Address: "two:2333", Online: true, Ping: 4}}},
+		{Shards: []int{1}, ShardCount: 2, Nodes: []NodeStatus{{Name: "first", Address: "one:2333", Online: true, Players: 3, Ping: 8}, {Name: "node1", Address: "three:2333"}}},
+	}
+	// The names don't depend on who answers first.
+	slices.Reverse(responses)
+	merged := MergeStats(responses)
+	if len(merged.Nodes) != 3 {
+		t.Fatalf("nodes = %+v", merged.Nodes)
+	}
+	if node := merged.Nodes[0]; node.Name != "node1" || node.Players != 5 || !node.Online || node.Ping != 8 {
+		t.Errorf("shared node = %+v", node)
 	}
 }

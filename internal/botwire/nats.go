@@ -11,6 +11,7 @@ import (
 	"github.com/topi314/tint"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/kittybot-org/kittybot/internal/gather"
 	"github.com/kittybot-org/kittybot/internal/otel"
 )
 
@@ -47,59 +48,29 @@ func Request[Resp any](ctx context.Context, nc *nats.Conn, subject string, reque
 // statsWait is how long to wait for the other bots after the first one answered, when some shards have no bot.
 const statsWait = 500 * time.Millisecond
 
+// NodePingTimeout is how long a bot waits for a Lavalink node to answer when asked for its ping.
+const NodePingTimeout = time.Second
+
 // RequestStats asks every bot for its numbers and adds them up. It returns as soon as every shard's bot answered, and
 // what there is when some don't. The error is nats.ErrNoResponders when there is no bot at all.
-func RequestStats(ctx context.Context, nc *nats.Conn, request StatsRequest) (stats Stats, err error) {
-	ctx, span := otel.Tracer().Start(ctx, SubjectStats, trace.WithSpanKind(trace.SpanKindClient))
-	defer func() { otel.End(span, err) }()
+func RequestStats(ctx context.Context, nc *nats.Conn, request StatsRequest) (Stats, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-
-	body, err := json.Marshal(request)
+	wait := statsWait
+	if request.Ping {
+		wait += NodePingTimeout
+	}
+	if request.Details {
+		// Counting queues for the dev page takes a while, so wait for that like for the first answer.
+		wait = 0
+	}
+	responses, err := gather.Replies(ctx, nc, SubjectStats, request, wait, func(responses []StatsResponse) bool {
+		return MergeStats(responses).complete()
+	})
 	if err != nil {
-		return stats, err
+		return Stats{}, err
 	}
-	inbox := nc.NewInbox()
-	sub, err := nc.SubscribeSync(inbox)
-	if err != nil {
-		return stats, err
-	}
-	defer func() { _ = sub.Unsubscribe() }()
-	msg := &nats.Msg{Subject: SubjectStats, Reply: inbox, Data: body, Header: nats.Header{}}
-	otel.Inject(ctx, msg.Header)
-	if err = nc.PublishMsg(msg); err != nil {
-		return stats, err
-	}
-
-	var responses []StatsResponse
-	for {
-		reply, err := sub.NextMsgWithContext(ctx)
-		if err != nil {
-			if len(responses) > 0 {
-				return stats, nil
-			}
-			return stats, fmt.Errorf("request %s: %w", SubjectStats, err)
-		}
-		// This is how NATS says that nobody listens.
-		if len(reply.Data) == 0 && reply.Header.Get("Status") == "503" {
-			return stats, fmt.Errorf("request %s: %w", SubjectStats, nats.ErrNoResponders)
-		}
-		var response StatsResponse
-		if err = json.Unmarshal(reply.Data, &response); err != nil {
-			return stats, fmt.Errorf("decode %s reply: %w", SubjectStats, err)
-		}
-		if responses = append(responses, response); len(responses) == 1 {
-			// Counting queues for the dev page takes a while, so wait for that like for the first answer.
-			if !request.Guilds {
-				var cancelWait context.CancelFunc
-				ctx, cancelWait = context.WithTimeout(ctx, statsWait)
-				defer cancelWait()
-			}
-		}
-		if stats = MergeStats(responses); stats.complete() {
-			return stats, nil
-		}
-	}
+	return MergeStats(responses), nil
 }
 
 // HandleAny is Handle for what any bot can answer: with several of them, each request goes to one.

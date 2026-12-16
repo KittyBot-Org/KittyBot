@@ -83,8 +83,8 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		for guild := range s.Cache.Guilds() {
 			info.Users += guild.MemberCount
 		}
-		if shards, err := botwire.Request[[]gatewaywire.ShardStatus](r.Context(), s.NATS, gatewaywire.SubjectShards, nil); err == nil {
-			info.Shards = len(shards)
+		if gateways, err := gatewaywire.RequestInfo(r.Context(), s.NATS); err == nil {
+			info.Shards = gateways.ShardCount
 		} else {
 			slog.ErrorContext(r.Context(), "failed to get shards", tint.Err(err))
 		}
@@ -109,13 +109,13 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleShards(w http.ResponseWriter, r *http.Request) {
-	shards, err := botwire.Request[[]gatewaywire.ShardStatus](r.Context(), s.NATS, gatewaywire.SubjectShards, nil)
+	gateways, err := gatewaywire.RequestInfo(r.Context(), s.NATS)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to load shard status", tint.Err(err))
 		writeError(w, http.StatusInternalServerError, "Failed to load shards")
 		return
 	}
-	writeJSON(w, http.StatusOK, newShards(shards, s.shardGuilds, nil))
+	writeJSON(w, http.StatusOK, newShards(gateways, s.shardGuilds, nil))
 }
 
 // handleInvite sends the user to add the bot. With guild_id, Discord picks that guild already.

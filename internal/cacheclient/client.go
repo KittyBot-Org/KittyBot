@@ -19,26 +19,33 @@ import (
 )
 
 // Client reads the gateway cache over HTTP. Writes are ignored because the gateway already applied the event.
+// With several gateways, each has the guilds of its shards, so it asks the right one or puts their answers together.
 type Client struct {
 	cache.Caches
-	base string
-	http *http.Client
+	gateways []*source
+	http     *http.Client
 }
 
-func New(baseURL string) *Client {
-	return &Client{
+// New takes the addresses of all gateways, separated by commas.
+func New(urls string) *Client {
+	c := &Client{
 		Caches: cache.New(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagVoiceStates)),
-		base:   strings.TrimRight(baseURL, "/"),
 		http: &http.Client{
 			Timeout:   5 * time.Second,
 			Transport: otel.Transport(nil),
 		},
 	}
+	for url := range strings.SplitSeq(urls, ",") {
+		if url = strings.TrimRight(strings.TrimSpace(url), "/"); url != "" {
+			c.gateways = append(c.gateways, &source{base: url})
+		}
+	}
+	return c
 }
 
 func (c *Client) SelfUser() (discord.OAuth2User, bool) {
 	var user discord.OAuth2User
-	if !c.get("/api/self", &user) {
+	if !c.getAny("/api/self", &user) {
 		return discord.OAuth2User{}, false
 	}
 	return user, true
@@ -48,49 +55,62 @@ func (c *Client) SetSelfUser(discord.OAuth2User) {}
 
 func (c *Client) Guild(guildID snowflake.ID) (discord.CacheGuild, bool) {
 	var guild discord.CacheGuild
-	if !c.get("/api/guilds/"+guildID.String(), &guild) {
+	if !c.getGuild(guildID, "", &guild) {
 		return discord.CacheGuild{}, false
 	}
 	return guild, true
 }
 
-// Guilds streams the guilds from the gateway cache. Each iteration makes a new request.
+// Guilds streams the guilds from the gateway caches. Each iteration makes new requests.
 func (c *Client) Guilds() iter.Seq[discord.CacheGuild] {
 	return func(yield func(discord.CacheGuild) bool) {
-		const path = "/api/guilds"
-		response, ok := c.request(path)
-		if !ok {
-			return
-		}
-		defer closeBody(response)
-
-		decoder := json.NewDecoder(response.Body)
-		if _, err := decoder.Token(); err != nil {
-			slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
-			return
-		}
-		for decoder.More() {
-			var guild discord.CacheGuild
-			if err := decoder.Decode(&guild); err != nil {
-				slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
-				return
-			}
-			if !yield(guild) {
+		for _, gateway := range c.gateways {
+			if !c.guildsOf(gateway, yield) {
 				return
 			}
 		}
 	}
 }
 
-// GuildsLen asks the gateway for the guild count instead of fetching every guild.
+// guildsOf yields one gateway's guilds and returns false when yield wants no more.
+func (c *Client) guildsOf(gateway *source, yield func(discord.CacheGuild) bool) bool {
+	const path = "/api/guilds"
+	response, ok := c.request(gateway, path)
+	if !ok {
+		return true
+	}
+	defer closeBody(response)
+
+	decoder := json.NewDecoder(response.Body)
+	if _, err := decoder.Token(); err != nil {
+		slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
+		return true
+	}
+	for decoder.More() {
+		var guild discord.CacheGuild
+		if err := decoder.Decode(&guild); err != nil {
+			slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
+			return true
+		}
+		if !yield(guild) {
+			return false
+		}
+	}
+	return true
+}
+
+// GuildsLen asks the gateways for their guild counts instead of fetching every guild.
 func (c *Client) GuildsLen() int {
-	var body struct {
-		Count int `json:"count"`
+	total := 0
+	for _, gateway := range c.gateways {
+		var body struct {
+			Count int `json:"count"`
+		}
+		if c.get(gateway, "/api/guilds/count", &body) {
+			total += body.Count
+		}
 	}
-	if !c.get("/api/guilds/count", &body) {
-		return 0
-	}
-	return body.Count
+	return total
 }
 
 func (c *Client) AddGuild(discord.CacheGuild) {}
@@ -101,7 +121,7 @@ func (c *Client) RemoveGuild(snowflake.ID) (discord.CacheGuild, bool) {
 
 func (c *Client) Channel(channelID snowflake.ID) (discord.GuildChannel, bool) {
 	var channel discord.UnmarshalChannel
-	if !c.get("/api/channels/"+channelID.String(), &channel) {
+	if !c.getAny("/api/channels/"+channelID.String(), &channel) {
 		return nil, false
 	}
 	guildChannel, ok := channel.Channel.(discord.GuildChannel)
@@ -134,7 +154,7 @@ func (c *Client) RemoveMembersByGuildID(snowflake.ID) {}
 
 func (c *Client) VoiceState(guildID snowflake.ID, userID snowflake.ID) (discord.VoiceState, bool) {
 	var state discord.VoiceState
-	if !c.get(fmt.Sprintf("/api/guilds/%s/voice-states/%s", guildID, userID), &state) {
+	if !c.getGuild(guildID, fmt.Sprintf("/voice-states/%s", userID), &state) {
 		return discord.VoiceState{}, false
 	}
 	return state, true
@@ -143,8 +163,11 @@ func (c *Client) VoiceState(guildID snowflake.ID, userID snowflake.ID) (discord.
 // UserVoiceStates returns the voice states of a user in every guild.
 func (c *Client) UserVoiceStates(userID snowflake.ID) []discord.VoiceState {
 	var states []discord.VoiceState
-	if !c.get(fmt.Sprintf("/api/users/%s/voice-states", userID), &states) {
-		return nil
+	for _, gateway := range c.gateways {
+		var found []discord.VoiceState
+		if c.get(gateway, fmt.Sprintf("/api/users/%s/voice-states", userID), &found) {
+			states = append(states, found...)
+		}
 	}
 	return states
 }
@@ -158,7 +181,7 @@ type VoiceMember struct {
 // VoiceMembers returns the members in a voice channel, which the bot uses to see whether a DJ listens.
 func (c *Client) VoiceMembers(guildID snowflake.ID, channelID snowflake.ID) ([]VoiceMember, bool) {
 	var members []VoiceMember
-	if !c.get(fmt.Sprintf("/api/guilds/%s/channels/%s/voice-members", guildID, channelID), &members) {
+	if !c.getGuild(guildID, fmt.Sprintf("/channels/%s/voice-members", channelID), &members) {
 		return nil, false
 	}
 	return members, true
@@ -179,16 +202,39 @@ func (c *Client) MemberPermissionsInChannel(channel discord.GuildChannel, member
 	var body struct {
 		Permissions discord.Permissions `json:"permissions"`
 	}
-	path := fmt.Sprintf("/api/guilds/%s/channels/%s/permissions/%s", channel.GuildID(), channel.ID(), member.User.ID)
-	if !c.get(path, &body) {
+	if !c.getGuild(channel.GuildID(), fmt.Sprintf("/channels/%s/permissions/%s", channel.ID(), member.User.ID), &body) {
 		return discord.PermissionsNone
 	}
 	return body.Permissions
 }
 
-// get decodes the response for path straight from the body into dest.
-func (c *Client) get(path string, dest any) bool {
-	response, ok := c.request(path)
+// getGuild gets what is at path below the guild from the gateway that has it.
+func (c *Client) getGuild(guildID snowflake.ID, path string, dest any) bool {
+	path = "/api/guilds/" + guildID.String() + path
+	if len(c.gateways) == 1 {
+		return c.get(c.gateways[0], path, dest)
+	}
+	for _, gateway := range c.gateways {
+		if c.mayHave(gateway, guildID) && c.get(gateway, path, dest) {
+			return true
+		}
+	}
+	return false
+}
+
+// getAny gets path from the first gateway that has something there.
+func (c *Client) getAny(path string, dest any) bool {
+	for _, gateway := range c.gateways {
+		if c.get(gateway, path, dest) {
+			return true
+		}
+	}
+	return false
+}
+
+// get decodes the gateway's response for path straight from the body into dest.
+func (c *Client) get(gateway *source, path string, dest any) bool {
+	response, ok := c.request(gateway, path)
 	if !ok {
 		return false
 	}
@@ -201,8 +247,8 @@ func (c *Client) get(path string, dest any) bool {
 }
 
 // request returns the response for path if it has status 200. Callers must close it with closeBody.
-func (c *Client) request(path string) (*http.Response, bool) {
-	response, err := c.http.Get(c.base + path)
+func (c *Client) request(gateway *source, path string) (*http.Response, bool) {
+	response, err := c.http.Get(gateway.base + path)
 	if err != nil {
 		slog.Error("cache request failed", slog.String("path", path), tint.Err(err))
 		return nil, false

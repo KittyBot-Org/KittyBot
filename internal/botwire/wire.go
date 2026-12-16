@@ -57,9 +57,11 @@ func PlayerEventsSubject(guildID snowflake.ID) string {
 // The bot stops publishing a guild's events after missing two of them.
 const WatchInterval = 30 * time.Second
 
-// StatsRequest asks for the bot's numbers. With Guilds set, it also returns the players of all guilds.
+// StatsRequest asks for the bot's numbers. With Ping set, it also measures how fast the Lavalink nodes answer. With
+// Details, it does that and returns the players of all guilds and what the nodes tell about themselves.
 type StatsRequest struct {
-	Guilds bool `json:"guilds,omitempty"`
+	Ping    bool `json:"ping,omitempty"`
+	Details bool `json:"details,omitempty"`
 }
 
 type StatsResponse struct {
@@ -91,6 +93,9 @@ func (s Stats) Handles(shard int) bool {
 // MergeStats adds up the answers of the bots. The build and start are the ones of the bot that runs the longest.
 func MergeStats(responses []StatsResponse) Stats {
 	stats := Stats{Bots: len(responses)}
+	// They answer in any order, so sort them by their shards to always get the same node names.
+	responses = slices.Clone(responses)
+	slices.SortStableFunc(responses, func(a, b StatsResponse) int { return slices.Compare(a.Shards, b.Shards) })
 	all := false
 	nodes := map[string]int{}
 	for _, response := range responses {
@@ -105,14 +110,13 @@ func MergeStats(responses []StatsResponse) Stats {
 		stats.Shards = append(stats.Shards, response.Shards...)
 		// The bots share the nodes, so one that a bot reaches is online.
 		for _, node := range response.Nodes {
-			i, seen := nodes[node.Name]
+			i, seen := nodes[node.key()]
 			if !seen {
-				nodes[node.Name] = len(stats.Nodes)
+				nodes[node.key()] = len(stats.Nodes)
 				stats.Nodes = append(stats.Nodes, node)
 				continue
 			}
-			stats.Nodes[i].Online = stats.Nodes[i].Online || node.Online
-			stats.Nodes[i].Uptime = max(stats.Nodes[i].Uptime, node.Uptime)
+			stats.Nodes[i] = stats.Nodes[i].merge(node)
 		}
 	}
 	if all {
@@ -136,10 +140,42 @@ func (s Stats) complete() bool {
 
 // NodeStatus is how a Lavalink node, which plays the music, is doing.
 type NodeStatus struct {
-	Name   string `json:"name"`
-	Online bool   `json:"online"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Online  bool   `json:"online"`
 	// Uptime is how long it runs in milliseconds, 0 until it told.
 	Uptime int64 `json:"uptime,omitempty"`
+	// Players are KittyBot's players on the node. Stats counts those of other bots as well.
+	Players int            `json:"players"`
+	Stats   lavalink.Stats `json:"stats"`
+	// Ping is how long the node took to answer in milliseconds, 0 when it didn't or nobody asked.
+	Ping int64 `json:"ping,omitempty"`
+	// Info is only there when asked for, and when the node answered.
+	Info *lavalink.Info `json:"info,omitempty"`
+}
+
+// key tells the nodes apart. The bots can have different names for the same node.
+func (n NodeStatus) key() string {
+	if n.Address != "" {
+		return n.Address
+	}
+	return n.Name
+}
+
+// merge puts together what two bots know about the same node.
+func (n NodeStatus) merge(other NodeStatus) NodeStatus {
+	players := n.Players + other.Players
+	// A bot that can't reach the node knows less about it.
+	if !n.Online && other.Online || n.Online == other.Online && n.Ping == 0 && other.Ping > 0 {
+		other.Name = n.Name
+		n, other = other, n
+	}
+	n.Players = players
+	n.Uptime = max(n.Uptime, other.Uptime)
+	if n.Info == nil {
+		n.Info = other.Info
+	}
+	return n
 }
 
 // GuildPlayer sums up one guild's player for the dev page.

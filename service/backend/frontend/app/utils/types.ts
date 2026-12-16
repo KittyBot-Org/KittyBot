@@ -52,14 +52,26 @@ export interface PartStatus {
   commit?: string;
 }
 
-// How KittyBot's parts are doing. music is empty while the bot is down.
+// What everyone may know about a Lavalink node, which plays the music.
+export interface NodeStatus {
+  name: string;
+  online: boolean;
+  since?: string;
+  // 0 when the node didn't answer.
+  ping: number;
+  // KittyBot's players on the node.
+  players: number;
+}
+
+// How KittyBot's parts are doing. nodes is empty while the bot is down.
 export interface ServiceStatus {
   website: PartStatus;
   bot: PartStatus;
   bots: number;
   gateway: PartStatus;
+  gateways: number;
   shards: Shard[];
-  music: PartStatus[];
+  nodes: NodeStatus[];
   checked_at: string;
 }
 
@@ -366,10 +378,41 @@ export interface DevGuild {
   history_size: number;
 }
 
+// Everything about a Lavalink node. stats and info come from Lavalink as they are.
+export interface DevNode {
+  name: string;
+  address: string;
+  online: boolean;
+  // Milliseconds, left out until the node told.
+  uptime?: number;
+  players: number;
+  ping?: number;
+  stats: {
+    players: number;
+    playingPlayers: number;
+    memory: { free: number; used: number; allocated: number; reservable: number };
+    cpu: { cores: number; systemLoad: number; lavalinkLoad: number };
+    // Only there while something plays.
+    frameStats: { sent: number; nulled: number; deficit: number } | null;
+  };
+  info?: {
+    version: { semver: string };
+    buildTime: number;
+    git: { branch: string; commit: string; commitTime: number };
+    jvm: string;
+    lavaplayer: string;
+    sourceManagers: string[] | null;
+    filters: string[] | null;
+    plugins: { name: string; version: string }[] | null;
+  };
+}
+
 export interface DevGuilds {
   guilds: DevGuild[];
   total_guilds: number;
   players: number;
+  // null when there are none.
+  nodes: DevNode[] | null;
   version: string;
   commit: string;
   started: string;

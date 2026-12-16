@@ -13,6 +13,7 @@ import (
 
 func (g *Gateway) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/shards", g.getShards)
 	mux.HandleFunc("GET /api/self", g.getSelf)
 	mux.HandleFunc("GET /api/guilds", g.getGuilds)
 	mux.HandleFunc("GET /api/guilds/count", g.getGuildsCount)
@@ -24,6 +25,16 @@ func (g *Gateway) routes() http.Handler {
 	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}/permissions/{userId}", g.getPermissions)
 	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}/voice-members", g.getVoiceMembers)
 	return mux
+}
+
+// getShards says whose guilds are in this cache.
+func (g *Gateway) getShards(w http.ResponseWriter, _ *http.Request) {
+	count := int(g.shardCount.Load())
+	if count == 0 {
+		http.Error(w, "the gateway is still starting", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, cacheclient.Shards{IDs: g.Config.Gateway.Shards.IDs(), Count: count})
 }
 
 func (g *Gateway) getSelf(w http.ResponseWriter, r *http.Request) {

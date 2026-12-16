@@ -4,13 +4,13 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/topi314/tint"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/gatewaywire"
+	"github.com/kittybot-org/kittybot/internal/shards"
 )
 
 // statusTimeout is how long the status page waits for a service before it counts as down.
@@ -24,10 +24,23 @@ type serviceStatus struct {
 	Bots int `json:"bots"`
 	// Gateway is the connection to Discord, which Shards split up. It is online when it answers, whatever its shards do.
 	Gateway partStatus `json:"gateway"`
-	Shards  []shard    `json:"shards"`
-	// Music are the Lavalink nodes, empty while the bot is down.
-	Music     []partStatus `json:"music"`
+	// Gateways is how many gateways share the shards.
+	Gateways int     `json:"gateways"`
+	Shards   []shard `json:"shards"`
+	// Nodes are the Lavalink nodes, which play the music. It is empty while the bot is down.
+	Nodes     []nodeStatus `json:"nodes"`
 	CheckedAt time.Time    `json:"checked_at"`
+}
+
+// nodeStatus is what everyone may know about a Lavalink node. The dev page shows the rest.
+type nodeStatus struct {
+	Name   string     `json:"name"`
+	Online bool       `json:"online"`
+	Since  *time.Time `json:"since,omitempty"`
+	// Ping is 0 when the node didn't answer.
+	Ping int64 `json:"ping"`
+	// Players are KittyBot's players on the node, of all bots together.
+	Players int `json:"players"`
 }
 
 type partStatus struct {
@@ -51,57 +64,51 @@ func (s *Server) loadStatus() serviceStatus {
 	ctx, cancel := context.WithTimeout(s.ctx, statusTimeout)
 	defer cancel()
 
-	shards := make(chan []gatewaywire.ShardStatus, 1)
+	answer := make(chan gatewaywire.Gateways, 1)
 	go func() {
-		response, err := botwire.Request[[]gatewaywire.ShardStatus](ctx, s.NATS, gatewaywire.SubjectShards, nil)
+		gateways, err := gatewaywire.RequestInfo(ctx, s.NATS)
 		if err != nil {
 			slog.WarnContext(ctx, "gateway didn't answer the status check", tint.Err(err))
-			shards <- nil
-			return
 		}
-		shards <- append([]gatewaywire.ShardStatus{}, response...)
+		answer <- gateways
 	}()
-	info := make(chan gatewaywire.Info, 1)
-	go func() {
-		// Its shards tell whether it is up, so without an answer only its version is missing.
-		response, _ := botwire.Request[gatewaywire.Info](ctx, s.NATS, gatewaywire.SubjectInfo, nil)
-		info <- response
-	}()
-	stats, err := botwire.RequestStats(ctx, s.NATS, botwire.StatsRequest{})
+	stats, err := botwire.RequestStats(ctx, s.NATS, botwire.StatsRequest{Ping: true})
 	if err != nil {
 		slog.WarnContext(ctx, "bot didn't answer the status check", tint.Err(err))
 	}
-	status := newServiceStatus(s.started, stats, err == nil, <-shards, s.shardGuilds, time.Now())
+	status := newServiceStatus(s.started, stats, err == nil, <-answer, s.shardGuilds, time.Now())
 	status.Website.Version, status.Website.Commit = s.Version, s.Commit
 	status.Bot.Version, status.Bot.Commit = stats.Version, stats.Commit
-	if gateway := <-info; !gateway.Started.IsZero() {
-		status.Gateway.Since = &gateway.Started
-		status.Gateway.Version, status.Gateway.Commit = gateway.Version, gateway.Commit
-	}
 	return status
 }
 
-// newServiceStatus puts the answers together. shards are nil when the gateway didn't answer.
-func newServiceStatus(started time.Time, stats botwire.Stats, botOnline bool, shards []gatewaywire.ShardStatus, guilds func(shards int) map[int]int, now time.Time) serviceStatus {
+// newServiceStatus puts the answers together. gateways is empty when none answered.
+func newServiceStatus(started time.Time, stats botwire.Stats, botOnline bool, gateways gatewaywire.Gateways, guilds func(shards int) map[int]int, now time.Time) serviceStatus {
 	status := serviceStatus{
 		Website:   partStatus{Online: true, Since: &started},
 		Bot:       partStatus{Online: botOnline},
-		Gateway:   partStatus{Online: shards != nil},
+		Gateway:   partStatus{Online: gateways.Count > 0},
+		Gateways:  gateways.Count,
 		Bots:      stats.Bots,
-		Shards:    newShards(shards, guilds, stats.Handles),
-		Music:     []partStatus{},
+		Shards:    newShards(gateways, guilds, stats.Handles),
+		Nodes:     []nodeStatus{},
 		CheckedAt: now,
 	}
-	if botOnline {
-		status.Bot.Since = &stats.Started
-		for _, node := range stats.Nodes {
-			music := partStatus{Online: node.Online}
-			if node.Online && node.Uptime > 0 {
-				since := now.Add(-time.Duration(node.Uptime) * time.Millisecond)
-				music.Since = &since
-			}
-			status.Music = append(status.Music, music)
+	if gateways.Count > 0 {
+		status.Gateway.Since = &gateways.Started
+		status.Gateway.Version, status.Gateway.Commit = gateways.Version, gateways.Commit
+	}
+	if !botOnline {
+		return status
+	}
+	status.Bot.Since = &stats.Started
+	for _, node := range stats.Nodes {
+		entry := nodeStatus{Name: node.Name, Online: node.Online, Ping: node.Ping, Players: node.Players}
+		if node.Online && node.Uptime > 0 {
+			since := now.Add(-time.Duration(node.Uptime) * time.Millisecond)
+			entry.Since = &since
 		}
+		status.Nodes = append(status.Nodes, entry)
 	}
 	return status
 }
@@ -116,24 +123,23 @@ type shard struct {
 }
 
 // newShards lists the shards by id with how many guilds each has. handled says which have a bot, if that is known.
-func newShards(statuses []gatewaywire.ShardStatus, guilds func(shards int) map[int]int, handled func(shard int) bool) []shard {
-	shards := make([]shard, 0, len(statuses))
-	if len(statuses) == 0 {
+func newShards(gateways gatewaywire.Gateways, guilds func(shards int) map[int]int, handled func(shard int) bool) []shard {
+	shards := make([]shard, 0, len(gateways.Shards))
+	if gateways.ShardCount == 0 {
 		return shards
 	}
-	counts := guilds(len(statuses))
-	for _, status := range statuses {
+	counts := guilds(gateways.ShardCount)
+	for _, status := range gateways.Shards {
 		shards = append(shards, shard{ID: status.ID, Guilds: counts[status.ID], Status: status.Status, Ping: status.LatencyMS, NoBot: handled != nil && !handled(status.ID)})
 	}
-	slices.SortFunc(shards, func(a, b shard) int { return a.ID - b.ID })
 	return shards
 }
 
 // shardGuilds counts the guilds of each shard.
-func (s *Server) shardGuilds(shards int) map[int]int {
-	guilds := make(map[int]int, shards)
+func (s *Server) shardGuilds(count int) map[int]int {
+	guilds := make(map[int]int, count)
 	for guild := range s.Cache.Guilds() {
-		guilds[int(uint64(guild.ID)>>22%uint64(shards))]++
+		guilds[shards.Of(guild.ID, count)]++
 	}
 	return guilds
 }

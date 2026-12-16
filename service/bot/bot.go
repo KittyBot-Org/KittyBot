@@ -19,7 +19,6 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/topi314/tint"
 
-	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/cacheclient"
 	"github.com/kittybot-org/kittybot/internal/db"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
@@ -209,7 +208,7 @@ func (b *Bot) checkShardCount() error {
 	}
 	ctx, cancel := context.WithTimeout(b.ctx, 3*time.Second)
 	defer cancel()
-	info, err := botwire.Request[gatewaywire.Info](ctx, b.remote.conn(), gatewaywire.SubjectInfo, nil)
+	info, err := gatewaywire.RequestInfo(ctx, b.remote.conn())
 	if err != nil || info.ShardCount == 0 {
 		return nil
 	}

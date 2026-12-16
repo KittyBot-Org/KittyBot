@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -33,7 +34,7 @@ func newRemoteGateway(natsURL string, handled shards.Set, shardCount int) (*remo
 }
 
 // remoteGateway is a gateway.Gateway that does not open a Discord websocket.
-// Several bot processes can share the one gateway process.
+// Several bots and gateways can share the shards, and each bot can hear from each gateway.
 type remoteGateway struct {
 	nc     *nats.Conn
 	client *bot.Client
@@ -41,6 +42,8 @@ type remoteGateway struct {
 	// shards are the shards whose events this gets, and shardCount how many there are, 0 when it isn't configured.
 	shards     shards.Set
 	shardCount int
+	// lastShardCount is how many shards the gateway said there are, 0 until it did.
+	lastShardCount atomic.Int64
 	// complained is when it last logged that the gateway has another shard count.
 	complained atomic.Int64
 
@@ -154,7 +157,11 @@ func (g *remoteGateway) Send(ctx context.Context, op gateway.Opcode, data gatewa
 	if nc == nil {
 		return fmt.Errorf("gateway is closed")
 	}
-	msg := &nats.Msg{Subject: gatewaywire.SubjectSend, Data: body, Header: nats.Header{}}
+	count, err := g.currentShardCount(ctx, nc)
+	if err != nil {
+		return fmt.Errorf("get shard count: %w", err)
+	}
+	msg := &nats.Msg{Subject: gatewaywire.SendSubject(shards.Of(guild.GuildID, count)), Data: body, Header: nats.Header{}}
 	otel.Inject(ctx, msg.Header)
 	reply, err := nc.RequestMsgWithContext(ctx, msg)
 	if err != nil {
@@ -174,26 +181,23 @@ func (g *remoteGateway) Latency() time.Duration { return 0 }
 
 func (g *remoteGateway) Presence() *gateway.MessageDataPresenceUpdate { return nil }
 
-func (g *remoteGateway) Shards(ctx context.Context) (shards []gatewaywire.ShardStatus, err error) {
-	ctx, span := otel.Tracer().Start(ctx, "gateway.shards", trace.WithSpanKind(trace.SpanKindClient))
-	defer func() { otel.End(span, err) }()
-
-	g.mu.Lock()
-	nc := g.nc
-	g.mu.Unlock()
-	if nc == nil {
-		return nil, fmt.Errorf("gateway is closed")
+// currentShardCount is how many shards there are, which says which gateway to send to.
+func (g *remoteGateway) currentShardCount(ctx context.Context, nc *nats.Conn) (int, error) {
+	if g.shardCount != 0 {
+		return g.shardCount, nil
 	}
-	msg := &nats.Msg{Subject: gatewaywire.SubjectShards, Header: nats.Header{}}
-	otel.Inject(ctx, msg.Header)
-	reply, err := nc.RequestMsgWithContext(ctx, msg)
+	if count := g.lastShardCount.Load(); count != 0 {
+		return int(count), nil
+	}
+	info, err := gatewaywire.RequestInfo(ctx, nc)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	if err = json.Unmarshal(reply.Data, &shards); err != nil {
-		return nil, err
+	if info.ShardCount == 0 {
+		return 0, errors.New("the gateway is still starting")
 	}
-	return shards, nil
+	g.lastShardCount.CompareAndSwap(0, int64(info.ShardCount))
+	return info.ShardCount, nil
 }
 
 func (g *remoteGateway) onEvent(msg *nats.Msg) {
@@ -209,6 +213,9 @@ func (g *remoteGateway) onEvent(msg *nats.Msg) {
 			slog.Error("ignoring events, the gateway has another shard count", slog.Int("gateway", event.ShardCount), slog.Int("shard_count", g.shardCount))
 		}
 		return
+	}
+	if event.ShardCount != 0 {
+		g.lastShardCount.Store(int64(event.ShardCount))
 	}
 	data, err := gateway.UnmarshalEventData(event.Data, event.Type)
 	if err != nil {

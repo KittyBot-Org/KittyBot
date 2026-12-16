@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -24,7 +23,8 @@ import (
 	"github.com/kittybot-org/kittybot/internal/otel"
 )
 
-// Gateway owns the Discord shards, the memory cache, and the HTTP cache API.
+// Gateway owns Discord shards, the memory cache of their guilds, and the HTTP cache API. Several gateways can share the
+// shards.
 type Gateway struct {
 	Config Config
 	info   gatewaywire.Info
@@ -33,9 +33,10 @@ type Gateway struct {
 	cache      *Cache
 	rest       rest.Rest
 	nats       *nats.Conn
-	shards     sharding.ShardManager
-	http       *http.Server
-	subs       []*nats.Subscription
+	// shards is nil until the gateway knows how many there are.
+	shards atomic.Pointer[sharding.ShardManager]
+	http   *http.Server
+	subs   []*nats.Subscription
 }
 
 func New(cfg Config, version string, commit string) *Gateway {
@@ -56,6 +57,9 @@ func (g *Gateway) Start() error {
 	if g.Config.Gateway.NATSURL == "" {
 		return fmt.Errorf("nats url is required")
 	}
+	if err := g.Config.Gateway.Shards.Validate(g.Config.Gateway.ShardCount); err != nil {
+		return err
+	}
 
 	var restOpts []rest.ClientConfigOpt
 	if g.Config.Gateway.RestURL != "" {
@@ -75,19 +79,12 @@ func (g *Gateway) Start() error {
 	}
 	g.nats = nc
 
-	sendSub, err := nc.Subscribe(gatewaywire.SubjectSend, g.onSend)
-	if err != nil {
-		return fmt.Errorf("subscribe send: %w", err)
+	if err = g.checkOthers(ctx); err != nil {
+		return err
 	}
-	shardSub, err := nc.Subscribe(gatewaywire.SubjectShards, g.onShards)
-	if err != nil {
-		return fmt.Errorf("subscribe shards: %w", err)
+	if err = g.subscribe(gatewaywire.SubjectInfo, g.onInfo); err != nil {
+		return err
 	}
-	infoSub, err := nc.Subscribe(gatewaywire.SubjectInfo, g.onInfo)
-	if err != nil {
-		return fmt.Errorf("subscribe info: %w", err)
-	}
-	g.subs = []*nats.Subscription{sendSub, shardSub, infoSub}
 
 	g.http = &http.Server{
 		Addr:    g.Config.Gateway.Address(),
@@ -112,9 +109,11 @@ func (g *Gateway) Start() error {
 		shardCount = configured
 	}
 	g.shardCount.Store(int64(shardCount))
-	shardIDs := make([]int, shardCount)
-	for i := range shardIDs {
-		shardIDs[i] = i
+	shardIDs := g.Config.Gateway.Shards.IDs()
+	if g.Config.Gateway.Shards.All() {
+		for id := range shardCount {
+			shardIDs = append(shardIDs, id)
+		}
 	}
 	concurrency := max(gatewayBot.SessionStartLimit.MaxConcurrency, 1)
 
@@ -138,17 +137,67 @@ func (g *Gateway) Start() error {
 	}
 	gatewayOpts = append(gatewayOpts, gateway.WithURL(gatewayURL))
 
-	g.shards = sharding.New(g.Config.Gateway.Token, g.onEvent,
+	limiter := &identifyLimiter{slots: newIdentifySlots(concurrency), grace: leaderGrace}
+	if g.Config.Gateway.Shards.Has(0) {
+		if err = g.subscribe(gatewaywire.SubjectIdentify, limiter.onIdentify); err != nil {
+			return err
+		}
+	} else {
+		limiter.nats = nc
+	}
+
+	manager := sharding.New(g.Config.Gateway.Token, g.onEvent,
 		sharding.WithShardCount(shardCount),
 		sharding.WithShardIDs(shardIDs...),
 		sharding.WithGatewayConfigOpts(gatewayOpts...),
-		sharding.WithIdentifyRateLimiterConfigOpt(gateway.WithIdentifyMaxConcurrency(concurrency)),
+		sharding.WithIdentifyRateLimiter(limiter),
 	)
+	g.shards.Store(&manager)
+	for _, id := range shardIDs {
+		if err = g.subscribe(gatewaywire.SendSubject(id), g.onSend); err != nil {
+			return err
+		}
+	}
 
-	slog.Info("opening shards", slog.Int("count", shardCount), slog.String("url", gatewayURL))
+	slog.Info("opening shards", slog.String("shards", g.Config.Gateway.Shards.String()), slog.Int("shard_count", shardCount), slog.String("url", gatewayURL))
 	// Shards identify one after another under Discord's identify rate limit, so opening them can take far longer than
 	// the startup timeout. A shard whose open is cancelled is dropped and never retried, so don't give Open a deadline.
-	g.shards.Open(context.Background())
+	manager.Open(context.Background())
+	return nil
+}
+
+func (g *Gateway) subscribe(subject string, handle nats.MsgHandler) error {
+	sub, err := g.nats.Subscribe(subject, handle)
+	if err != nil {
+		return fmt.Errorf("subscribe %s: %w", subject, err)
+	}
+	g.subs = append(g.subs, sub)
+	return nil
+}
+
+// checkOthers refuses to start next to a gateway that has some of the same shards, since the bots would get their events
+// twice, or that splits the guilds into another number of shards.
+func (g *Gateway) checkOthers(ctx context.Context) error {
+	others, err := gatewaywire.RequestInfo(ctx, g.nats)
+	if errors.Is(err, nats.ErrNoResponders) {
+		return nil
+	}
+	if err != nil {
+		slog.Warn("couldn't ask the other gateways for their shards", tint.Err(err))
+		return nil
+	}
+	own := g.Config.Gateway.Shards
+	if own.All() || len(others.Handles) == 0 {
+		return errors.New("another gateway runs already, give each its own shards to run several")
+	}
+	if count := g.Config.Gateway.ShardCount; others.ShardCount != 0 && others.ShardCount != count {
+		return fmt.Errorf("another gateway runs with %d shards, but shard_count is %d", others.ShardCount, count)
+	}
+	for _, id := range others.Handles {
+		if own.Has(id) {
+			return fmt.Errorf("another gateway has shard %d already", id)
+		}
+	}
 	return nil
 }
 
@@ -156,8 +205,8 @@ func (g *Gateway) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if g.shards != nil {
-		g.shards.Close(ctx)
+	if manager := g.shards.Load(); manager != nil {
+		(*manager).Close(ctx)
 	}
 	if g.http != nil {
 		_ = g.http.Shutdown(ctx)
@@ -224,7 +273,7 @@ func (g *Gateway) onSend(msg *nats.Msg) {
 		g.reply(msg, gatewaywire.SendResponse{Error: err.Error()})
 		return
 	}
-	shard := g.shards.ShardByGuildID(request.GuildID)
+	shard := (*g.shards.Load()).ShardByGuildID(request.GuildID)
 	if shard == nil {
 		err := fmt.Errorf("shard not found")
 		span.RecordError(err)
@@ -245,7 +294,18 @@ func (g *Gateway) onSend(msg *nats.Msg) {
 
 func (g *Gateway) onInfo(msg *nats.Msg) {
 	info := g.info
+	info.Handles = g.Config.Gateway.Shards.IDs()
 	info.ShardCount = int(g.shardCount.Load())
+	info.Shards = []gatewaywire.ShardStatus{}
+	if manager := g.shards.Load(); manager != nil {
+		for shard := range (*manager).Shards() {
+			info.Shards = append(info.Shards, gatewaywire.ShardStatus{
+				ID:        shard.ShardID(),
+				Status:    shard.Status().String(),
+				LatencyMS: shard.Latency().Milliseconds(),
+			})
+		}
+	}
 	data, err := json.Marshal(info)
 	if err != nil {
 		slog.Error("failed to encode info", tint.Err(err))
@@ -253,43 +313,6 @@ func (g *Gateway) onInfo(msg *nats.Msg) {
 	}
 	if err = msg.Respond(data); err != nil {
 		slog.Error("failed to answer info request", tint.Err(err))
-	}
-}
-
-func (g *Gateway) onShards(msg *nats.Msg) {
-	ctx := otel.Extract(context.Background(), msg.Header)
-	_, span := otel.Tracer().Start(ctx, "gateway.shards", trace.WithSpanKind(trace.SpanKindServer))
-	defer span.End()
-
-	statuses := []gatewaywire.ShardStatus{}
-	if g.shards != nil {
-		for shard := range g.shards.Shards() {
-			session := ""
-			if id := shard.SessionID(); id != nil {
-				session = *id
-			}
-			statuses = append(statuses, gatewaywire.ShardStatus{
-				ID:        shard.ShardID(),
-				Status:    shard.Status().String(),
-				LatencyMS: shard.Latency().Milliseconds(),
-				SessionID: session,
-			})
-		}
-	}
-	slices.SortFunc(statuses, func(a, b gatewaywire.ShardStatus) int {
-		return a.ID - b.ID
-	})
-	body, err := json.Marshal(statuses)
-	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-		slog.Error("failed to encode shard status", tint.Err(err))
-		return
-	}
-	if err = msg.Respond(body); err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-		slog.Error("failed to respond with shard status", tint.Err(err))
 	}
 }
 

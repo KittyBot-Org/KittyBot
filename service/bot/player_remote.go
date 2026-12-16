@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -84,14 +85,8 @@ func (b *Bot) onStatsRequest(ctx context.Context, request botwire.StatsRequest) 
 		Shards:     b.Config.Bot.Shards.IDs(),
 		ShardCount: b.Config.Bot.ShardCount,
 	}
-	for node := range b.Lavalink.Nodes() {
-		response.Nodes = append(response.Nodes, botwire.NodeStatus{
-			Name:   node.Config.Name,
-			Online: node.Status() == disgolink.StatusConnected,
-			Uptime: node.Stats().Uptime.Milliseconds(),
-		})
-	}
-	if !request.Guilds {
+	response.Nodes = b.nodeStatuses(ctx, request)
+	if !request.Details {
 		return response
 	}
 	for player := range b.Lavalink.Players() {
@@ -107,6 +102,54 @@ func (b *Bot) onStatsRequest(ctx context.Context, request botwire.StatsRequest) 
 		response.Guilds = append(response.Guilds, entry)
 	}
 	return response
+}
+
+// nodeStatuses says how the Lavalink nodes are doing, by name.
+func (b *Bot) nodeStatuses(ctx context.Context, request botwire.StatsRequest) []botwire.NodeStatus {
+	players := map[*disgolink.Node]int{}
+	for player := range b.Lavalink.Players() {
+		if player.Node != nil {
+			players[player.Node]++
+		}
+	}
+	nodes := slices.Collect(b.Lavalink.Nodes())
+	slices.SortFunc(nodes, func(a, b *disgolink.Node) int { return strings.Compare(a.Config.Name, b.Config.Name) })
+
+	ctx, cancel := context.WithTimeout(ctx, botwire.NodePingTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	statuses := make([]botwire.NodeStatus, len(nodes))
+	for i, node := range nodes {
+		status := &statuses[i]
+		*status = botwire.NodeStatus{
+			Name:    node.Config.Name,
+			Address: node.Config.Address,
+			Online:  node.Status() == disgolink.StatusConnected,
+			Uptime:  node.Stats().Uptime.Milliseconds(),
+			Players: players[node],
+			Stats:   node.Stats(),
+		}
+		if !status.Online || !request.Ping && !request.Details {
+			continue
+		}
+		// Ask all of them at once, so a slow one doesn't hold up the others.
+		wg.Go(func() {
+			asked := time.Now()
+			var err error
+			if request.Details {
+				status.Info, err = node.Rest.Info(ctx)
+			} else {
+				_, err = node.Rest.Version(ctx)
+			}
+			if err != nil {
+				slog.WarnContext(ctx, "lavalink node didn't answer", slog.String("node", status.Name), tint.Err(err))
+				return
+			}
+			status.Ping = max(time.Since(asked).Milliseconds(), 1)
+		})
+	}
+	wg.Wait()
+	return statuses
 }
 
 func (b *Bot) onPlayerWatch(msg *nats.Msg) {

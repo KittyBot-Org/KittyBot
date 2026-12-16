@@ -118,7 +118,7 @@ func (s *Server) handleDevGuilds(w http.ResponseWriter, r *http.Request, current
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	stats, err := botwire.RequestStats(ctx, s.NATS, botwire.StatsRequest{Guilds: true})
+	stats, err := botwire.RequestStats(ctx, s.NATS, botwire.StatsRequest{Details: true})
 	if err != nil {
 		writeBotError(w, r, err)
 		return
@@ -137,6 +137,7 @@ func (s *Server) handleDevGuilds(w http.ResponseWriter, r *http.Request, current
 		"guilds":       guilds,
 		"total_guilds": s.Cache.GuildsLen(),
 		"players":      stats.Players,
+		"nodes":        stats.Nodes,
 		"version":      stats.Version,
 		"commit":       stats.Commit,
 		"started":      stats.Started,

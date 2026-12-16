@@ -39,15 +39,15 @@ function stateOf(working: number, total: number): State {
   if (!working) return "down";
   return working < total ? "partly" : "up";
 }
-const uptime = (part: PartStatus) => (part.online && part.since ? `Up for ${formatUptime(part.since, now.value)}` : "");
+const uptime = (part: Pick<PartStatus, "online" | "since">) => (part.online && part.since ? `Up for ${formatUptime(part.since, now.value)}` : "");
 
 const parts = computed<Part[]>(() => {
   // Without an answer the website itself is down, and it can't tell about the rest.
   if (!data.value || error.value) return [];
-  const { website, bot, bots, gateway, shards, music } = data.value;
+  const { website, bot, bots, gateway, gateways, shards, nodes } = data.value;
   const ready = shards.filter((shard) => shardState({ ...shard, no_bot: false }) === "ready");
   const ping = ready.length ? Math.round(ready.reduce((sum, shard) => sum + shard.ping, 0) / ready.length) : 0;
-  const nodes = music.filter((node) => node.online);
+  const online = nodes.filter((node) => node.online);
   return [
     { name: "Bot", description: "Commands and buttons", icon: "i-lucide-bot", state: bot.online ? (shards.some((shard) => shard.no_bot) ? "partly" : "up") : "down", detail: [uptime(bot), bots > 1 ? `${bots} bots` : ""].filter(Boolean).join(" · "), build: bot },
     {
@@ -55,15 +55,15 @@ const parts = computed<Part[]>(() => {
       description: "How the bot hears from your server",
       icon: "i-lucide-radio-tower",
       state: gateway.online ? stateOf(ready.length, shards.length) : "down",
-      detail: ready.length ? [uptime(gateway), `${ready.length} of ${shards.length} shards`, `${ping}ms`].filter(Boolean).join(" · ") : "",
+      detail: ready.length ? [uptime(gateway), gateways > 1 ? `${gateways} gateways` : "", `${ready.length} of ${shards.length} shards`, `${ping}ms`].filter(Boolean).join(" · ") : "",
       build: gateway,
     },
     {
       name: "Music",
       description: "Playing songs",
       icon: "i-lucide-music",
-      state: stateOf(nodes.length, music.length),
-      detail: nodes.length === 1 ? uptime(nodes[0]!) : nodes.length ? `${nodes.length} of ${music.length} music servers` : "",
+      state: stateOf(online.length, nodes.length),
+      detail: online.length && nodes.length === 1 ? uptime(online[0]!) : online.length ? `${online.length} of ${nodes.length} nodes` : "",
     },
     { name: "Website", description: "This page and the web player", icon: "i-lucide-globe", state: website.online ? "up" : "down", detail: uptime(website), build: website },
   ];
@@ -117,6 +117,22 @@ const overall = computed(() => {
       </div>
 
       <ShardMatrix v-if="data && !error" :shards="data.shards" />
+
+      <UCard v-if="data?.nodes.length && !error">
+        <template #header><h2 class="font-semibold">Nodes</h2></template>
+        <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <li v-for="(node, index) in data.nodes" :key="index" class="flex items-center gap-3 rounded-lg border border-default p-3">
+            <span class="size-2.5 shrink-0 rounded-full" :class="node.online ? 'bg-success' : 'bg-error'" />
+            <div class="min-w-0">
+              <p class="truncate font-medium">{{ node.name }}</p>
+              <p class="text-sm text-muted tabular-nums">
+                <template v-if="node.online">{{ node.ping ? `${node.ping}ms` : "No answer" }} · {{ node.players }} {{ node.players === 1 ? "player" : "players" }}</template>
+                <template v-else>Offline</template>
+              </p>
+            </div>
+          </li>
+        </ul>
+      </UCard>
     </template>
   </UContainer>
 </template>

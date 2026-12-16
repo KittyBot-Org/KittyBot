@@ -80,27 +80,38 @@ To log in with Discord, add `<backend.public_url>/auth/callback` as an OAuth2 re
 go to the node with the least to do. When a node goes offline, its players move to another one with their queue, or wait
 up to two minutes for one.
 
-**Bots:** several bots can share Discord's shards, each with its own config. Set the same `shard_count` for the gateway
-and all bots, and give every shard to exactly one bot:
+**Bots and gateways:** several of each can share Discord's shards, each with its own config. Set the same `shard_count`
+everywhere, and give every shard to exactly one gateway and one bot. They don't have to be split the same way:
 
 ```toml
-# gateway
+# first gateway
 [gateway]
+shards = '0-1'
+shard_count = 4
+
+# second gateway
+[gateway]
+shards = '2-3'
 shard_count = 4
 
 # first bot
 [bot]
-shards = '0-1'
+shards = '0-2'
 shard_count = 4
+cache_url = 'http://gateway-1:8081, http://gateway-2:8081'
 
 # second bot
 [bot]
-shards = '2, 3'
+shards = '3'
 shard_count = 4
+cache_url = 'http://gateway-1:8081, http://gateway-2:8081'
 ```
 
-The bots can use the same Lavalink nodes, each has its own session there. There is one gateway for all shards.
-Changing `shard_count` or who has which shard moves servers to other bots, which ends the music playing there.
+The website needs all gateways in its `cache_url` too. Discord lets a bot's shards log in only one after another, so the
+gateway with shard 0 hands out the turns. When it is gone, the others go ahead after 15 seconds.
+
+The bots can use the same Lavalink nodes, each has its own session there. Changing `shard_count` or which bot has which
+shard moves servers to other bots, which ends the music playing there.
 
 ## Database
 

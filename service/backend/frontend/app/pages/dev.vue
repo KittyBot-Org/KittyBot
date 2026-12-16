@@ -11,8 +11,8 @@ const { data: services, refresh: refreshServices } = useFetch<ServiceStatus>("/a
 const builds = computed(() =>
   services.value
     ? [
-        { name: "Bot", ...services.value.bot },
-        { name: "Gateway", ...services.value.gateway },
+        { name: services.value.bots > 1 ? `${services.value.bots} bots` : "Bot", ...services.value.bot },
+        { name: services.value.gateways > 1 ? `${services.value.gateways} gateways` : "Gateway", ...services.value.gateway },
         { name: "Website", ...services.value.website },
       ]
     : [],
@@ -42,6 +42,14 @@ const builds = computed(() =>
       </div>
 
       <ShardMatrix :shards="services?.shards ?? []" />
+
+      <section class="space-y-3">
+        <h2 class="font-semibold">Nodes</h2>
+        <p v-if="!data.nodes?.length" class="text-sm text-muted">No nodes.</p>
+        <div v-else class="grid items-start gap-4 lg:grid-cols-2">
+          <NodeCard v-for="node in data.nodes" :key="node.address" :node="node" />
+        </div>
+      </section>
 
       <UCard>
         <template #header><h2 class="font-semibold">Players</h2></template>
