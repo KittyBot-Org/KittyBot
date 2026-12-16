@@ -166,7 +166,7 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 				return command, gatePropose, err
 			}
 			command.Action = botwire.ActionQueueType
-			command.QueueType = string(nextRepeat(queue.Type))
+			command.QueueType = string(nextRepeat(queue.Mode))
 		case customID == "/queue/clear-yes":
 			command.Action = botwire.ActionQueueClear
 		case strings.HasPrefix(customID, "/filter/"):

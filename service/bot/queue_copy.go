@@ -108,8 +108,8 @@ func queueUpdate(queue lavaqueue.Queue) lavaqueue.QueueUpdate {
 		tracks[i] = lavaqueue.QueueTrack{Encoded: track.Encoded, UserData: track.UserData}
 	}
 	update := lavaqueue.QueueUpdate{Tracks: &tracks}
-	if queue.Type != "" {
-		update.Type = &queue.Type
+	if queue.Mode != "" {
+		update.Mode = &queue.Mode
 	}
 	return update
 }

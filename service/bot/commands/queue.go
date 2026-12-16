@@ -82,7 +82,7 @@ func (c *commands) OnQueueType(data discord.SlashCommandInteractionData, e *hand
 	queueType := lavaqueue.QueueType(data.String("mode"))
 
 	if _, err := lavaqueue.UpdateQueue(e.Ctx, player.Node, *e.GuildID(), lavaqueue.QueueUpdate{
-		Type: &queueType,
+		Mode: &queueType,
 	}); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to update player", err))
 	}
@@ -101,7 +101,7 @@ func (c *commands) OnQueueType(data discord.SlashCommandInteractionData, e *hand
 
 func (c *commands) OnQueueShuffle(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	if err := bot.ShuffleQueue(e.Ctx, player.Node, *e.GuildID()); err != nil {
+	if err := lavaqueue.ShuffleQueue(e.Ctx, player.Node, *e.GuildID()); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to shuffle queue", err))
 	}
 

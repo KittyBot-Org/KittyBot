@@ -209,7 +209,7 @@ func failoverBot(t *testing.T, hold time.Duration, nodes ...*fakeNode) (*Bot, *v
 	player.Paused = true
 	player.Voice = lavalink.VoiceState{Token: "t", Endpoint: "e", SessionID: "s", ChannelID: 20}
 	b.moved(player, 100*lavalink.Second)
-	b.queues.set(1, lavaqueue.Queue{Type: lavaqueue.QueueTypeRepeatQueue, Tracks: []lavalink.Track{{Encoded: "a"}, {Encoded: "b"}}})
+	b.queues.set(1, lavaqueue.Queue{Mode: lavaqueue.QueueTypeRepeatQueue, Tracks: []lavalink.Track{{Encoded: "a"}, {Encoded: "b"}}})
 	return b, voice
 }
 

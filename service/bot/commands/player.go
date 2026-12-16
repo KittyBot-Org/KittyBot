@@ -339,7 +339,7 @@ func (c *commands) OnPlayerStatus(_ discord.SlashCommandInteractionData, e *hand
 	}
 
 	loop := ""
-	switch queue.Type {
+	switch queue.Mode {
 	case lavaqueue.QueueTypeRepeatTrack:
 		loop = " · " + ui.Icon(ui.IconRepeatOne) + " Repeating the song"
 	case lavaqueue.QueueTypeRepeatQueue:

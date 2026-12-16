@@ -52,7 +52,7 @@ func newFakeQueue(t *testing.T, encoded ...string) (*fakeQueue, *disgolink.Node)
 	mux.HandleFunc("GET "+queue, func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"type": "normal", "tracks": f.tracks})
+		_ = json.NewEncoder(w).Encode(map[string]any{"mode": "normal", "tracks": f.tracks})
 	})
 	mux.HandleFunc("PATCH "+queue, func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -170,24 +170,6 @@ func TestRemoveQueueTracks(t *testing.T) {
 	}
 	if _, err = (&Bot{}).removeQueueTracks(context.Background(), node, 1, []int{9}); err == nil {
 		t.Error("removing only songs that left the queue should fail")
-	}
-}
-
-func TestShuffleQueue(t *testing.T) {
-	tracks := strings.Split("abcdefghijklmnopqrstuvwxyz", "")
-	f, node := newFakeQueue(t, tracks...)
-	if err := ShuffleQueue(context.Background(), node, 1); err != nil {
-		t.Fatal(err)
-	}
-	got := f.encoded()
-	if slices.Equal(got, tracks) {
-		t.Error("the queue kept its order")
-	}
-	if slices.Sort(got); !slices.Equal(got, tracks) {
-		t.Errorf("shuffling changed the songs: %v", got)
-	}
-	if Requester(f.tracks[0]) != 7 {
-		t.Error("shuffling lost who requested the songs")
 	}
 }
 

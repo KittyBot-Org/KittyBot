@@ -56,7 +56,7 @@ func (c *commands) queueList(ctx context.Context, guildID snowflake.ID, page int
 		discord.NewSecondaryButton("Shuffle", fmt.Sprintf("/queue/shuffle/%d", page)).
 			WithEmoji(ui.Emoji(ui.IconShuffle)).
 			WithDisabled(len(queue.Tracks) < 2),
-		discord.NewSecondaryButton("Repeat: "+repeatLabel(queue.Type), fmt.Sprintf("/queue/repeat/%d", page)).
+		discord.NewSecondaryButton("Repeat: "+repeatLabel(queue.Mode), fmt.Sprintf("/queue/repeat/%d", page)).
 			WithEmoji(ui.Emoji(ui.IconRepeat)),
 		discord.NewDangerButton("Clear", fmt.Sprintf("/queue/clear-ask/%d", page)).
 			WithEmoji(ui.Emoji(ui.IconClear)).
@@ -116,7 +116,7 @@ func (c *commands) OnQueueJump(e *handler.ComponentEvent) error {
 }
 
 func (c *commands) OnQueueShuffleButton(e *handler.ComponentEvent) error {
-	if err := bot.ShuffleQueue(e.Ctx, c.Lavalink.ExistingPlayer(*e.GuildID()).Node, *e.GuildID()); err != nil {
+	if err := lavaqueue.ShuffleQueue(e.Ctx, c.Lavalink.ExistingPlayer(*e.GuildID()).Node, *e.GuildID()); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to shuffle queue", err))
 	}
 	return c.updateQueueList(e, "Shuffled the queue")
@@ -130,8 +130,8 @@ func (c *commands) OnQueueRepeatButton(e *handler.ComponentEvent) error {
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
 	}
-	next := nextRepeat(queue.Type)
-	if _, err = lavaqueue.UpdateQueue(e.Ctx, node, guildID, lavaqueue.QueueUpdate{Type: &next}); err != nil {
+	next := nextRepeat(queue.Mode)
+	if _, err = lavaqueue.UpdateQueue(e.Ctx, node, guildID, lavaqueue.QueueUpdate{Mode: &next}); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to update player", err))
 	}
 	return c.updateQueueList(e, "Repeat: "+repeatLabel(next))

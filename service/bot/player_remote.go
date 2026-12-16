@@ -305,8 +305,8 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	if snapshot.Waiting = b.Waiting(guildID); snapshot.Waiting {
 		// Nobody can tell what is in the queue right now, so show what it was.
 		queue, _ := b.queues.get(guildID)
-		if queue.Type != "" {
-			snapshot.QueueType = string(queue.Type)
+		if queue.Mode != "" {
+			snapshot.QueueType = string(queue.Mode)
 		}
 		for _, track := range queue.Tracks {
 			snapshot.Queue = append(snapshot.Queue, wireTrack(track))
@@ -315,7 +315,7 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	}
 	queue, err := lavaqueue.GetQueue(ctx, player.Node, guildID)
 	if err == nil {
-		snapshot.QueueType = string(queue.Type)
+		snapshot.QueueType = string(queue.Mode)
 		for _, track := range queue.Tracks {
 			snapshot.Queue = append(snapshot.Queue, wireTrack(track))
 		}
@@ -733,7 +733,7 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 		return "Playing " + track.Info.Title, nil
 
 	case botwire.ActionQueueShuffle:
-		if err = ShuffleQueue(ctx, player.Node, guildID); err != nil {
+		if err = lavaqueue.ShuffleQueue(ctx, player.Node, guildID); err != nil {
 			return "", err
 		}
 		return "Shuffled the queue", nil
@@ -749,7 +749,7 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 		if !slices.Contains([]lavaqueue.QueueType{lavaqueue.QueueTypeNormal, lavaqueue.QueueTypeRepeatTrack, lavaqueue.QueueTypeRepeatQueue}, queueType) {
 			return "", playerError(botwire.ErrorBadRequest, "Unknown queue type %s", command.QueueType)
 		}
-		if _, err = lavaqueue.UpdateQueue(ctx, player.Node, guildID, lavaqueue.QueueUpdate{Type: &queueType}); err != nil {
+		if _, err = lavaqueue.UpdateQueue(ctx, player.Node, guildID, lavaqueue.QueueUpdate{Mode: &queueType}); err != nil {
 			return "", err
 		}
 		return "", nil
@@ -941,7 +941,7 @@ func (b *Bot) removeQueueTracks(ctx context.Context, node *disgolink.Node, guild
 		if indices[i] < 0 || indices[i] >= length {
 			continue
 		}
-		if err = deleteQueueTrack(ctx, node, guildID, indices[i]); err != nil {
+		if err = lavaqueue.RemoveQueueTrack(ctx, node, guildID, indices[i]); err != nil {
 			return "", err
 		}
 		removed++
