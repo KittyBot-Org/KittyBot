@@ -20,5 +20,8 @@ token = '...'
 nats_url = 'nats://127.0.0.1:4222'
 host = '0.0.0.0'
 port = 8081
+# How many shards to split the servers into. 0 uses what Discord recommends, which grows with the bot.
+# Set it when several bots share the shards, all of them need the same number.
+shard_count = 0
 # Requests the Server Members intent. Enable it in the Developer Portal first.
 privileged_intents = false

@@ -3,6 +3,8 @@
 package botwire
 
 import (
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/disgoorg/disgolink/v4/lavalink"
@@ -11,13 +13,13 @@ import (
 )
 
 const (
-	// SubjectStats is a request/reply for the bot's numbers, like how many players are playing.
+	// SubjectStats is a request every bot answers with its numbers, like how many players are playing, see RequestStats.
 	SubjectStats = "kittybot.bot.stats"
-	// SubjectPlayerGet is a request/reply for a guild's player.
-	SubjectPlayerGet = "kittybot.bot.player.get"
-	// SubjectPlayerCommand is a request/reply that changes a guild's player.
-	SubjectPlayerCommand = "kittybot.bot.player.command"
-	// SubjectPlayerSearch is a request/reply that loads tracks without playing them.
+	// subjectPlayerGet is the prefix of the request/reply for a guild's player, see PlayerGetSubject.
+	subjectPlayerGet = "kittybot.bot.player.get."
+	// subjectPlayerCommand is the prefix of the request/reply that changes a guild's player, see PlayerCommandSubject.
+	subjectPlayerCommand = "kittybot.bot.player.command."
+	// SubjectPlayerSearch is a request/reply that loads tracks without playing them. Any bot can, so one of them does.
 	SubjectPlayerSearch = "kittybot.bot.player.search"
 	// SubjectPlayerWatch is published by the backend while someone watches a guild's player,
 	// so the bot only builds player events for guilds someone looks at.
@@ -25,6 +27,26 @@ const (
 	// subjectPlayerEvents is the prefix of the subject the bot publishes a guild's player on when it changes.
 	subjectPlayerEvents = "kittybot.bot.player.events."
 )
+
+// AllShards stands for every shard in PlayerGetSubject and PlayerCommandSubject, for a bot that handles all of them.
+const AllShards = -1
+
+func shardToken(shard int) string {
+	if shard == AllShards {
+		return "*"
+	}
+	return strconv.Itoa(shard)
+}
+
+// PlayerGetSubject is the subject to ask for the player of a guild on the shard.
+func PlayerGetSubject(shard int) string {
+	return subjectPlayerGet + shardToken(shard)
+}
+
+// PlayerCommandSubject is the subject to change the player of a guild on the shard.
+func PlayerCommandSubject(shard int) string {
+	return subjectPlayerCommand + shardToken(shard)
+}
 
 // PlayerEventsSubject is the subject the bot publishes the guild's Player on whenever it changes.
 func PlayerEventsSubject(guildID snowflake.ID) string {
@@ -42,18 +64,80 @@ type StatsRequest struct {
 
 type StatsResponse struct {
 	// Players counts the players that are playing a track.
-	Players  int           `json:"players"`
-	Commands int           `json:"commands"`
-	Version  string        `json:"version"`
-	Commit   string        `json:"commit"`
-	Started  time.Time     `json:"started"`
-	Nodes    []NodeStatus  `json:"nodes,omitempty"`
-	Guilds   []GuildPlayer `json:"guilds,omitempty"`
+	Players  int       `json:"players"`
+	Commands int       `json:"commands"`
+	Version  string    `json:"version"`
+	Commit   string    `json:"commit"`
+	Started  time.Time `json:"started"`
+	// Shards are the shards the bot handles, empty for all of them, and ShardCount how many there are, if it knows.
+	Shards     []int         `json:"shards,omitempty"`
+	ShardCount int           `json:"shard_count,omitempty"`
+	Nodes      []NodeStatus  `json:"nodes,omitempty"`
+	Guilds     []GuildPlayer `json:"guilds,omitempty"`
+}
+
+// Stats are the numbers of all bots together.
+type Stats struct {
+	StatsResponse
+	// Bots is how many bots answered.
+	Bots int
+}
+
+// Handles is whether one of the bots handles the shard.
+func (s Stats) Handles(shard int) bool {
+	return s.Bots > 0 && (len(s.Shards) == 0 || slices.Contains(s.Shards, shard))
+}
+
+// MergeStats adds up the answers of the bots. The build and start are the ones of the bot that runs the longest.
+func MergeStats(responses []StatsResponse) Stats {
+	stats := Stats{Bots: len(responses)}
+	all := false
+	nodes := map[string]int{}
+	for _, response := range responses {
+		stats.Players += response.Players
+		stats.Commands = max(stats.Commands, response.Commands)
+		stats.ShardCount = max(stats.ShardCount, response.ShardCount)
+		stats.Guilds = append(stats.Guilds, response.Guilds...)
+		if stats.Started.IsZero() || response.Started.Before(stats.Started) {
+			stats.Started, stats.Version, stats.Commit = response.Started, response.Version, response.Commit
+		}
+		all = all || len(response.Shards) == 0
+		stats.Shards = append(stats.Shards, response.Shards...)
+		// The bots share the nodes, so one that a bot reaches is online.
+		for _, node := range response.Nodes {
+			i, seen := nodes[node.Name]
+			if !seen {
+				nodes[node.Name] = len(stats.Nodes)
+				stats.Nodes = append(stats.Nodes, node)
+				continue
+			}
+			stats.Nodes[i].Online = stats.Nodes[i].Online || node.Online
+			stats.Nodes[i].Uptime = max(stats.Nodes[i].Uptime, node.Uptime)
+		}
+	}
+	if all {
+		stats.Shards = nil
+	}
+	return stats
+}
+
+// complete is whether every shard's bot answered.
+func (s Stats) complete() bool {
+	if s.Bots == 0 || len(s.Shards) == 0 {
+		return s.Bots > 0
+	}
+	for shard := range s.ShardCount {
+		if !slices.Contains(s.Shards, shard) {
+			return false
+		}
+	}
+	return s.ShardCount > 0
 }
 
 // NodeStatus is how a Lavalink node, which plays the music, is doing.
 type NodeStatus struct {
-	Online bool `json:"online"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
 	// Uptime is how long it runs in milliseconds, 0 until it told.
 	Uptime int64 `json:"uptime,omitempty"`
 }
@@ -90,7 +174,9 @@ type Player struct {
 	// Speed is how much of the song plays in a second right now. After a change it takes some seconds to be the filters'.
 	Speed  float64 `json:"speed"`
 	Paused bool    `json:"paused"`
-	Volume int     `json:"volume"`
+	// Waiting is whether the player waits for a music server, since its own went offline.
+	Waiting bool `json:"waiting,omitempty"`
+	Volume  int  `json:"volume"`
 	// QueueType is normal, repeat_track or repeat_queue.
 	QueueType string  `json:"queue_type"`
 	Queue     []Track `json:"queue"`

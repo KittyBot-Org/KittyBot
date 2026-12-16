@@ -55,6 +55,39 @@ type playheads struct {
 	players map[snowflake.ID]playhead
 	// starting is where the next track starts when that isn't its beginning.
 	starting map[snowflake.ID]lavalink.Duration
+	// frozen is where songs stopped because their node went offline.
+	frozen map[snowflake.ID]lavalink.Duration
+}
+
+// freeze keeps the player at a position until it is set again.
+func (p *playheads) freeze(guildID snowflake.ID, position lavalink.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.frozen == nil {
+		p.frozen = map[snowflake.ID]lavalink.Duration{}
+	}
+	p.frozen[guildID] = position
+}
+
+func (p *playheads) unfreeze(guildID snowflake.ID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.frozen, guildID)
+}
+
+func (p *playheads) frozenAt(guildID snowflake.ID) (lavalink.Duration, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	position, ok := p.frozen[guildID]
+	return position, ok
+}
+
+func (p *playheads) drop(guildID snowflake.ID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.players, guildID)
+	delete(p.starting, guildID)
+	delete(p.frozen, guildID)
 }
 
 // set notes that the player is at a position, where nothing is left of the sound from before.
@@ -65,6 +98,7 @@ func (p *playheads) set(guildID snowflake.ID, position lavalink.Duration, speed 
 		p.players = map[snowflake.ID]playhead{}
 	}
 	p.players[guildID] = playhead{since: position, changes: []speedChange{{from: position, speed: speed}}}
+	delete(p.frozen, guildID)
 }
 
 // change notes that the player was told another speed when the count was at counted.
@@ -125,11 +159,11 @@ func playbackSpeed(filters lavalink.Filters) float64 {
 	return speed
 }
 
-// countedPosition is Lavalink's position right now.
-func countedPosition(player *disgolink.Player) lavalink.Duration {
+// countedPosition is Lavalink's position at a time.
+func countedPosition(player *disgolink.Player, at time.Time) lavalink.Duration {
 	counted := player.State.Position
 	if !player.Paused && !player.State.Time.IsZero() {
-		counted += lavalink.Duration(time.Since(player.State.Time.Time).Milliseconds())
+		counted += lavalink.Duration(at.Sub(player.State.Time.Time).Milliseconds())
 	}
 	return counted
 }
@@ -141,11 +175,27 @@ func (b *Bot) songProgress(player *disgolink.Player) (position lavalink.Duration
 	if player.Track == nil {
 		return 0, current, 0
 	}
-	position, speed, next = b.playheads.get(player.GuildID, current).at(countedPosition(player))
+	if position, ok := b.playheads.frozenAt(player.GuildID); ok {
+		return position, 0, 0
+	}
+	return b.songProgressAt(player, time.Now())
+}
+
+func (b *Bot) songProgressAt(player *disgolink.Player, at time.Time) (position lavalink.Duration, speed float64, next lavalink.Duration) {
+	position, speed, next = b.playheads.get(player.GuildID, playbackSpeed(player.Filters)).at(countedPosition(player, at))
 	if !player.Track.Info.IsStream {
 		position = min(position, player.Track.Info.Length)
 	}
 	return position, speed, next
+}
+
+// songPositionAt is how far into the song the player was at a time.
+func (b *Bot) songPositionAt(player *disgolink.Player, at time.Time) lavalink.Duration {
+	if player.Track == nil {
+		return 0
+	}
+	position, _, _ := b.songProgressAt(player, at)
+	return position
 }
 
 // SongPosition is how far into the song the player is. Use it instead of the player's own Position, which is wrong once
@@ -181,7 +231,7 @@ func (b *Bot) SetFilters(ctx context.Context, player *disgolink.Player, filters 
 		return err
 	}
 	if speed := playbackSpeed(filters); speed != before && player.Track != nil {
-		b.playheads.change(player.GuildID, countedPosition(player), speed)
+		b.playheads.change(player.GuildID, countedPosition(player, time.Now()), speed)
 	}
 	return nil
 }

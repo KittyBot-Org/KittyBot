@@ -44,12 +44,12 @@ const uptime = (part: PartStatus) => (part.online && part.since ? `Up for ${form
 const parts = computed<Part[]>(() => {
   // Without an answer the website itself is down, and it can't tell about the rest.
   if (!data.value || error.value) return [];
-  const { website, bot, gateway, shards, music } = data.value;
-  const ready = shards.filter((shard) => shardState(shard) === "ready");
+  const { website, bot, bots, gateway, shards, music } = data.value;
+  const ready = shards.filter((shard) => shardState({ ...shard, no_bot: false }) === "ready");
   const ping = ready.length ? Math.round(ready.reduce((sum, shard) => sum + shard.ping, 0) / ready.length) : 0;
   const nodes = music.filter((node) => node.online);
   return [
-    { name: "Bot", description: "Commands and buttons", icon: "i-lucide-bot", state: bot.online ? "up" : "down", detail: uptime(bot), build: bot },
+    { name: "Bot", description: "Commands and buttons", icon: "i-lucide-bot", state: bot.online ? (shards.some((shard) => shard.no_bot) ? "partly" : "up") : "down", detail: [uptime(bot), bots > 1 ? `${bots} bots` : ""].filter(Boolean).join(" · "), build: bot },
     {
       name: "Discord connection",
       description: "How the bot hears from your server",

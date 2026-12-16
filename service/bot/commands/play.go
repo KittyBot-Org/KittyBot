@@ -46,6 +46,9 @@ func (c *commands) OnPlayerPlay(data discord.SlashCommandInteractionData, e *han
 	}
 
 	player := c.Lavalink.Player(*e.GuildID())
+	if player.Node == nil || c.Waiting(*e.GuildID()) {
+		return e.CreateMessage(ui.CreateError(bot.ErrWaiting.Message))
+	}
 
 	if err := e.DeferCreateMessage(false); err != nil {
 		return err

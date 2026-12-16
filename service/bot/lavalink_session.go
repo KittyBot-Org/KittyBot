@@ -21,85 +21,72 @@ const lavalinkResumeTimeout = 60 * time.Second
 // It saves the session ID right away, so it survives a crash, and enables resuming for new sessions.
 // For a resumed session it restores the players, since the bot starts without any.
 // For a new session it recreates the players the bot still has, since Lavalink lost them with the old session.
+// Then the node takes the players that wait for one.
 func (b *Bot) onLavalinkReady(e *disgolink.ReadyEvent) {
 	node := e.Node()
+	if b.failover.isRetired(node) {
+		return
+	}
 	logger := slog.With(slog.String("node", node.Config.Name), slog.String("session_id", e.SessionID))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if err := b.Database.UpsertLavalinkNode(ctx, dbsqlc.UpsertLavalinkNodeParams{
-		Name:      node.Config.Name,
-		SessionID: pgtype.Text{String: e.SessionID, Valid: true},
-	}); err != nil {
-		logger.Error("failed to save lavalink session id", tint.Err(err))
-	}
-
-	if e.Resumed {
-		b.restoreLavalinkPlayers(ctx, node, logger)
+	if !hasLavaQueue(ctx, node) {
+		logger.Error("this lavalink node has no LavaQueue plugin, which the queues need, so it isn't used")
+		// disgolink waits for this event, so close the node after it.
+		go func() {
+			b.failover.retire(node)
+			node.Close()
+			b.Lavalink.RemoveNode(node.Config.Name)
+		}()
 		return
 	}
 
-	resuming := true
-	timeout := int(lavalinkResumeTimeout.Seconds())
-	if _, err := node.Rest.UpdateSession(ctx, lavalink.SessionUpdate{
-		Resuming: &resuming,
-		Timeout:  &timeout,
-	}); err != nil {
-		logger.Error("failed to enable lavalink session resuming", tint.Err(err))
-	} else {
-		logger.Info("enabled lavalink session resuming", slog.Duration("timeout", lavalinkResumeTimeout))
+	if err := b.saveLavalinkSession(ctx, node.Config.Name, e.SessionID); err != nil {
+		logger.Error("failed to save lavalink session id", tint.Err(err))
 	}
 
-	b.recreateLavalinkPlayers(ctx, node, logger)
+	if !e.Resumed {
+		resuming := true
+		timeout := int(lavalinkResumeTimeout.Seconds())
+		if _, err := node.Rest.UpdateSession(ctx, lavalink.SessionUpdate{
+			Resuming: &resuming,
+			Timeout:  &timeout,
+		}); err != nil {
+			logger.Error("failed to enable lavalink session resuming", tint.Err(err))
+		} else {
+			logger.Info("enabled lavalink session resuming", slog.Duration("timeout", lavalinkResumeTimeout))
+		}
+	}
+
+	b.failover.moving.Lock()
+	defer b.failover.moving.Unlock()
+	if e.Resumed {
+		b.restoreLavalinkPlayers(ctx, node, logger)
+	} else if players := b.playersOn(node); len(players) > 0 {
+		// The current song continues where it was, with the copy of its queue.
+		b.movePlayers(node, players)
+	}
+	b.failover.setUsable(node, true)
+	for _, player := range b.playersOn(node) {
+		b.copyQueueSoon(player.GuildID)
+	}
+	if waiting := b.waitingPlayers(); len(waiting) > 0 {
+		b.movePlayers(node, waiting)
+	}
 }
 
-// recreateLavalinkPlayers sends the players the bot still has to a node's new session.
-// This happens when the bot reconnects after the old session expired or Lavalink restarted.
-// The current song continues where it was; the lavaqueue queue was lost with the old session.
-func (b *Bot) recreateLavalinkPlayers(ctx context.Context, node *disgolink.Node, logger *slog.Logger) {
-	// Copy the players first: disgolink holds its players lock while iterating.
-	var players []*disgolink.Player
-	for player := range b.Lavalink.Players() {
-		if player.Node == node {
-			players = append(players, player)
-		}
+// saveLavalinkSession saves the session to resume after a restart. Every bot has its own on each node.
+func (b *Bot) saveLavalinkSession(ctx context.Context, node string, sessionID string) error {
+	if b.saveSession != nil {
+		return b.saveSession(node, sessionID)
 	}
-
-	var recreated int
-	for _, player := range players {
-		playerLogger := logger.With(slog.String("guild", player.GuildID.String()))
-		voice := player.Voice
-		if voice.Token == "" || voice.Endpoint == "" || voice.SessionID == "" {
-			// Without a voice connection there is nothing to restore; the next play joins voice again.
-			player.Voice = lavalink.VoiceState{}
-			continue
-		}
-
-		opts := []disgolink.PlayerUpdateOpt{
-			disgolink.WithVoice(voice),
-			disgolink.WithVolume(player.Volume),
-			disgolink.WithPaused(player.Paused),
-			disgolink.WithFilters(player.Filters),
-		}
-		if player.Track != nil {
-			position := b.SongPosition(player)
-			b.playheads.startAt(player.GuildID, position)
-			opts = append(opts, disgolink.WithTrack(*player.Track), disgolink.WithPosition(position))
-		}
-		if err := player.Update(ctx, opts...); err != nil {
-			// Forget the voice connection, so the next play joins voice again instead of playing into nothing.
-			player.Voice = lavalink.VoiceState{}
-			playerLogger.Error("failed to recreate lavalink player", tint.Err(err))
-			continue
-		}
-		recreated++
-		// The voice connection is as old as the session, and the gateway may have restarted since.
-		go b.recoverVoice(player.GuildID)
-	}
-	if len(players) > 0 {
-		logger.Info("recreated lavalink players", slog.Int("players", recreated), slog.Int("total", len(players)))
-	}
+	return b.Database.UpsertLavalinkNode(ctx, dbsqlc.UpsertLavalinkNodeParams{
+		Name:      node,
+		Bot:       b.name(),
+		SessionID: pgtype.Text{String: sessionID, Valid: true},
+	})
 }
 
 // restoreLavalinkPlayers makes the client's players those of a resumed session: it loads them, and forgets the ones that
@@ -114,12 +101,26 @@ func (b *Bot) restoreLavalinkPlayers(ctx context.Context, node *disgolink.Node, 
 	for _, p := range players {
 		alive[p.GuildID] = true
 		player := b.Lavalink.PlayerOnNode(node, p.GuildID)
+		if player.Node != node && player.Node != nil {
+			// It moved to another node while this one was gone.
+			if err = node.Rest.DestroyPlayer(ctx, p.GuildID); err != nil {
+				logger.Error("failed to end a player that moved away", slog.String("guild_id", p.GuildID.String()), tint.Err(err))
+			}
+			continue
+		}
+		player.Node = node
 		player.Track = p.Track
 		player.Volume = p.Volume
 		player.Paused = p.Paused
 		player.State = p.State
 		player.Voice = p.Voice
 		player.Filters = p.Filters
+		if p.Voice.ChannelID != 0 {
+			b.channels.Store(p.GuildID, p.Voice.ChannelID)
+		}
+		b.failover.release(p.GuildID)
+		b.playheads.unfreeze(p.GuildID)
+		b.PlayerChanged(p.GuildID)
 		// The gateway may have restarted with the bot, like in a deploy.
 		go b.recoverVoice(p.GuildID)
 	}
@@ -132,7 +133,7 @@ func (b *Bot) restoreLavalinkPlayers(ctx context.Context, node *disgolink.Node, 
 		}
 	}
 	for _, guildID := range ended {
-		b.Lavalink.RemovePlayer(guildID)
+		b.forgetPlayer(guildID)
 		// It edits messages, and this runs before the node's next event is read.
 		go b.PlayerStopped(guildID)
 		b.PlayerChanged(guildID)

@@ -40,6 +40,8 @@ export interface Shard {
   guilds: number;
   status: string;
   ping: number;
+  // The shard is connected, but no bot handles it.
+  no_bot?: boolean;
 }
 
 export interface PartStatus {
@@ -54,6 +56,7 @@ export interface PartStatus {
 export interface ServiceStatus {
   website: PartStatus;
   bot: PartStatus;
+  bots: number;
   gateway: PartStatus;
   shards: Shard[];
   music: PartStatus[];
@@ -243,6 +246,8 @@ export interface Player {
   position_at: string;
   // speed is how much of the song plays in a second right now.
   speed: number;
+  // The music server went offline, and the player waits for another one.
+  waiting?: boolean;
   paused: boolean;
   volume: number;
   queue_type: QueueType;

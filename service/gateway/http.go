@@ -20,6 +20,7 @@ func (g *Gateway) routes() http.Handler {
 	mux.HandleFunc("GET /api/channels/{channelId}", g.getChannel)
 	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}", g.getGuildChannel)
 	mux.HandleFunc("GET /api/guilds/{id}/voice-states/{userId}", g.getVoiceState)
+	mux.HandleFunc("GET /api/users/{userId}/voice-states", g.getUserVoiceStates)
 	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}/permissions/{userId}", g.getPermissions)
 	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}/voice-members", g.getVoiceMembers)
 	return mux
@@ -134,6 +135,21 @@ func (g *Gateway) getPermissions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]discord.Permissions{
 		"permissions": g.cache.MemberPermissionsInChannel(channel, member),
 	})
+}
+
+// getUserVoiceStates lists every voice channel a user is in. That is mostly for the bot, which can be in many.
+func (g *Gateway) getUserVoiceStates(w http.ResponseWriter, r *http.Request) {
+	userID, ok := pathID(w, r, "userId")
+	if !ok {
+		return
+	}
+	states := make([]discord.VoiceState, 0)
+	for guild := range g.cache.Guilds() {
+		if state, ok := g.cache.VoiceState(guild.ID, userID); ok {
+			states = append(states, state)
+		}
+	}
+	writeJSON(w, states)
 }
 
 // getVoiceMembers lists the members in a voice channel with their permissions there.

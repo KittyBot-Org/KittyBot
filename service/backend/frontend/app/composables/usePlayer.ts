@@ -70,7 +70,7 @@ export function usePlayer(guildID: Ref<string>) {
       return 0;
     }
     // The speed filter moves through the song faster or slower. The bot sends again once a new speed is heard.
-    const elapsed = player.paused ? 0 : (now.value - receivedAt.value) * (player.speed || 1);
+    const elapsed = player.paused ? 0 : (now.value - receivedAt.value) * (player.speed ?? 1);
     return Math.min(player.position + elapsed, player.track.length);
   });
 

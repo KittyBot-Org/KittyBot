@@ -10,6 +10,7 @@ import (
 	"github.com/kittybot-org/kittybot/internal/db"
 	"github.com/kittybot-org/kittybot/internal/log"
 	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/shards"
 )
 
 type Config struct {
@@ -33,6 +34,10 @@ func (c Config) String() string {
 }
 
 type BotConfig struct {
+	// Shards are the shards this bot handles, like "0-3, 7", all of them by default. ShardCount is how many there are
+	// in total, which has to be the gateway's. It is only needed when the bot doesn't handle all of them.
+	Shards       shards.Set     `toml:"shards"`
+	ShardCount   int            `toml:"shard_count"`
 	SyncCommands bool           `toml:"sync_commands"`
 	GuildIDs     []snowflake.ID `toml:"guild_ids"`
 	RestURL      string         `toml:"rest_url"`
@@ -42,7 +47,9 @@ type BotConfig struct {
 }
 
 func (c BotConfig) String() string {
-	return fmt.Sprintf("\n  SyncCommands: %t\n  GuildIDs: %v\n  RestURL: %s\n  Token: %s\n  NATSURL: %s\n  CacheURL: %s\n",
+	return fmt.Sprintf("\n  Shards: %s\n  ShardCount: %d\n  SyncCommands: %t\n  GuildIDs: %v\n  RestURL: %s\n  Token: %s\n  NATSURL: %s\n  CacheURL: %s\n",
+		c.Shards,
+		c.ShardCount,
 		c.SyncCommands,
 		c.GuildIDs,
 		c.RestURL,

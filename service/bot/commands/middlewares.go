@@ -4,6 +4,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 
+	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -19,11 +20,27 @@ func (c *commands) notifyPlayer(next handler.Handler) handler.Handler {
 	}
 }
 
+// stopsPlayer is whether the interaction is /player stop or the stop button.
+func stopsPlayer(interaction discord.Interaction) bool {
+	switch i := interaction.(type) {
+	case discord.ApplicationCommandInteraction:
+		data, ok := i.Data.(discord.SlashCommandInteractionData)
+		return ok && data.CommandPath() == "/player/stop"
+	case discord.ComponentInteraction:
+		return i.Data.CustomID() == "/player/stop"
+	}
+	return false
+}
+
 func (c *commands) OnHasPlayer(next handler.Handler) handler.Handler {
 	return func(e *handler.InteractionEvent) error {
 		player := c.Lavalink.ExistingPlayer(*e.GuildID())
 		if player == nil || player.Node == nil {
 			return e.Respond(discord.InteractionResponseTypeCreateMessage, ui.CreateError("No player found"))
+		}
+		// Without a music server only stopping works.
+		if c.Waiting(*e.GuildID()) && !stopsPlayer(e.Interaction) {
+			return e.Respond(discord.InteractionResponseTypeCreateMessage, ui.CreateError(bot.ErrWaiting.Message))
 		}
 		return next(e)
 	}

@@ -78,11 +78,15 @@ func (c *commands) OnLikedSongsAddButton(e *handler.ComponentEvent) error {
 	}
 
 	if errors.Is(err, pgx.ErrNoRows) {
+		node := c.Lavalink.BestNode()
+		if node == nil {
+			return e.CreateMessage(ui.CreateError(bot.ErrWaiting.Message))
+		}
 		if err = e.DeferCreateMessage(true); err != nil {
 			return err
 		}
 
-		result, err := c.Lavalink.BestNode().Rest.LoadTracks(context.Background(), url)
+		result, err := node.Rest.LoadTracks(context.Background(), url)
 		if err != nil {
 			_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to like song", err))
 			return err

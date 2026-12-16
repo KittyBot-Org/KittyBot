@@ -358,7 +358,7 @@ func (c *commands) OnPlayerResume(_ discord.SlashCommandInteractionData, e *hand
 
 func (c *commands) OnPlayerStop(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	if err := player.Destroy(e.Ctx); err != nil {
+	if err := c.DestroyPlayer(e.Ctx, player); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to stop the player", err))
 	}
 
@@ -491,7 +491,7 @@ func (c *commands) OnPlayerPlayPauseButton(e *handler.ComponentEvent) error {
 
 func (c *commands) OnPlayerStopButton(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
-	if err := player.Destroy(e.Ctx); err != nil {
+	if err := c.DestroyPlayer(e.Ctx, player); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to stop the player", err))
 	}
 

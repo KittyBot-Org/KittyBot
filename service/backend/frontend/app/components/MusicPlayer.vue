@@ -287,6 +287,7 @@ async function removeLiked(id: number) {
         title="KittyBot is playing in another channel"
         :description="`Join ${botChannelName ?? 'its voice channel'} to control the music.`"
       />
+      <UAlert v-if="player?.waiting" color="warning" variant="subtle" icon="i-lucide-server-off" title="The music server is offline" description="The music goes on by itself as soon as there is one again." />
 
       <!-- On wide screens the player, DJ mode and search sit on the left, and the queue and history run beside them from
       top to bottom. Both fill the window below the header and the page's title, which take up 15.625rem, and their lists

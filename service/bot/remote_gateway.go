@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
@@ -17,9 +18,10 @@ import (
 
 	"github.com/kittybot-org/kittybot/internal/gatewaywire"
 	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/shards"
 )
 
-func newRemoteGateway(natsURL string) (*remoteGateway, error) {
+func newRemoteGateway(natsURL string, handled shards.Set, shardCount int) (*remoteGateway, error) {
 	if natsURL == "" {
 		return nil, fmt.Errorf("nats url is required")
 	}
@@ -27,7 +29,7 @@ func newRemoteGateway(natsURL string) (*remoteGateway, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect nats: %w", err)
 	}
-	return &remoteGateway{nc: nc, status: gateway.StatusUnconnected}, nil
+	return &remoteGateway{nc: nc, shards: handled, shardCount: shardCount, status: gateway.StatusUnconnected}, nil
 }
 
 // remoteGateway is a gateway.Gateway that does not open a Discord websocket.
@@ -35,7 +37,12 @@ func newRemoteGateway(natsURL string) (*remoteGateway, error) {
 type remoteGateway struct {
 	nc     *nats.Conn
 	client *bot.Client
-	sub    *nats.Subscription
+	subs   []*nats.Subscription
+	// shards are the shards whose events this gets, and shardCount how many there are, 0 when it isn't configured.
+	shards     shards.Set
+	shardCount int
+	// complained is when it last logged that the gateway has another shard count.
+	complained atomic.Int64
 
 	mu     sync.Mutex
 	status gateway.Status
@@ -69,16 +76,25 @@ func (g *remoteGateway) Intents() gateway.Intents {
 func (g *remoteGateway) Open(context.Context) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.sub != nil {
+	if g.subs != nil {
 		g.status = gateway.StatusReady
 		return nil
 	}
-	sub, err := g.nc.Subscribe(gatewaywire.SubjectEvents, g.onEvent)
-	if err != nil {
-		g.status = gateway.StatusDisconnected
-		return fmt.Errorf("subscribe gateway events: %w", err)
+	subjects := []string{gatewaywire.SubjectAllEvents}
+	if !g.shards.All() {
+		subjects = nil
+		for _, id := range g.shards.IDs() {
+			subjects = append(subjects, gatewaywire.EventsSubject(id))
+		}
 	}
-	g.sub = sub
+	for _, subject := range subjects {
+		sub, err := g.nc.Subscribe(subject, g.onEvent)
+		if err != nil {
+			g.status = gateway.StatusDisconnected
+			return fmt.Errorf("subscribe gateway events: %w", err)
+		}
+		g.subs = append(g.subs, sub)
+	}
 	g.status = gateway.StatusReady
 	return nil
 }
@@ -90,10 +106,10 @@ func (g *remoteGateway) Close(context.Context) {
 func (g *remoteGateway) CloseWithCode(context.Context, int, string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.sub != nil {
-		_ = g.sub.Unsubscribe()
-		g.sub = nil
+	for _, sub := range g.subs {
+		_ = sub.Unsubscribe()
 	}
+	g.subs = nil
 	g.status = gateway.StatusDisconnected
 	if g.nc != nil {
 		_ = g.nc.Drain()
@@ -184,6 +200,14 @@ func (g *remoteGateway) onEvent(msg *nats.Msg) {
 	var event gatewaywire.Event
 	if err := json.Unmarshal(msg.Data, &event); err != nil {
 		slog.Error("failed to decode gateway event", tint.Err(err))
+		return
+	}
+	if g.shardCount != 0 && event.ShardCount != g.shardCount {
+		// With another count the guilds are on other shards, so another bot may handle this event as well.
+		if now := time.Now().Unix(); now-g.complained.Load() >= 60 {
+			g.complained.Store(now)
+			slog.Error("ignoring events, the gateway has another shard count", slog.Int("gateway", event.ShardCount), slog.Int("shard_count", g.shardCount))
+		}
 		return
 	}
 	data, err := gateway.UnmarshalEventData(event.Data, event.Type)

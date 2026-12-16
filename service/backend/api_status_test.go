@@ -13,10 +13,10 @@ func TestNewServiceStatus(t *testing.T) {
 	started := now.Add(-time.Hour)
 	guilds := func(int) map[int]int { return map[int]int{0: 3, 1: 4} }
 
-	status := newServiceStatus(started, botwire.StatsResponse{
+	status := newServiceStatus(started, botwire.MergeStats([]botwire.StatsResponse{{
 		Started: started,
-		Nodes:   []botwire.NodeStatus{{Online: true, Uptime: (2 * time.Hour).Milliseconds()}, {Online: false, Uptime: 5}},
-	}, true, []gatewaywire.ShardStatus{{ID: 1, Status: "Ready", LatencyMS: 20}, {ID: 0, Status: "Ready"}}, guilds, now)
+		Nodes:   []botwire.NodeStatus{{Name: "a", Online: true, Uptime: (2 * time.Hour).Milliseconds()}, {Name: "b", Uptime: 5}},
+	}}), true, []gatewaywire.ShardStatus{{ID: 1, Status: "Ready", LatencyMS: 20}, {ID: 0, Status: "Ready"}}, guilds, now)
 	if !status.Website.Online || !status.Bot.Online || !status.Bot.Since.Equal(started) || !status.Gateway.Online {
 		t.Errorf("status = %#v", status)
 	}
@@ -27,12 +27,12 @@ func TestNewServiceStatus(t *testing.T) {
 		t.Errorf("music = %#v", status.Music)
 	}
 
-	down := newServiceStatus(started, botwire.StatsResponse{}, false, nil, guilds, now)
+	down := newServiceStatus(started, botwire.Stats{}, false, nil, guilds, now)
 	if down.Bot.Online || down.Bot.Since != nil || down.Gateway.Online || down.Shards == nil || down.Music == nil {
 		t.Errorf("down = %#v", down)
 	}
 	// A gateway without shards yet is up, it just starts.
-	if starting := newServiceStatus(started, botwire.StatsResponse{}, true, []gatewaywire.ShardStatus{}, guilds, now); !starting.Gateway.Online {
+	if starting := newServiceStatus(started, botwire.Stats{}, true, []gatewaywire.ShardStatus{}, guilds, now); !starting.Gateway.Online {
 		t.Error("an answering gateway counts as down")
 	}
 }

@@ -20,6 +20,8 @@ const statusTimeout = 3 * time.Second
 type serviceStatus struct {
 	Website partStatus `json:"website"`
 	Bot     partStatus `json:"bot"`
+	// Bots is how many bots share the shards.
+	Bots int `json:"bots"`
 	// Gateway is the connection to Discord, which Shards split up. It is online when it answers, whatever its shards do.
 	Gateway partStatus `json:"gateway"`
 	Shards  []shard    `json:"shards"`
@@ -65,7 +67,7 @@ func (s *Server) loadStatus() serviceStatus {
 		response, _ := botwire.Request[gatewaywire.Info](ctx, s.NATS, gatewaywire.SubjectInfo, nil)
 		info <- response
 	}()
-	stats, err := botwire.Request[botwire.StatsResponse](ctx, s.NATS, botwire.SubjectStats, botwire.StatsRequest{})
+	stats, err := botwire.RequestStats(ctx, s.NATS, botwire.StatsRequest{})
 	if err != nil {
 		slog.WarnContext(ctx, "bot didn't answer the status check", tint.Err(err))
 	}
@@ -80,12 +82,13 @@ func (s *Server) loadStatus() serviceStatus {
 }
 
 // newServiceStatus puts the answers together. shards are nil when the gateway didn't answer.
-func newServiceStatus(started time.Time, stats botwire.StatsResponse, botOnline bool, shards []gatewaywire.ShardStatus, guilds func(shards int) map[int]int, now time.Time) serviceStatus {
+func newServiceStatus(started time.Time, stats botwire.Stats, botOnline bool, shards []gatewaywire.ShardStatus, guilds func(shards int) map[int]int, now time.Time) serviceStatus {
 	status := serviceStatus{
 		Website:   partStatus{Online: true, Since: &started},
 		Bot:       partStatus{Online: botOnline},
 		Gateway:   partStatus{Online: shards != nil},
-		Shards:    newShards(shards, guilds),
+		Bots:      stats.Bots,
+		Shards:    newShards(shards, guilds, stats.Handles),
 		Music:     []partStatus{},
 		CheckedAt: now,
 	}
@@ -108,17 +111,19 @@ type shard struct {
 	Guilds int    `json:"guilds"`
 	Status string `json:"status"`
 	Ping   int64  `json:"ping"`
+	// NoBot is set when the shard is connected, but no bot handles it.
+	NoBot bool `json:"no_bot,omitempty"`
 }
 
-// newShards lists the shards by id with how many guilds each has.
-func newShards(statuses []gatewaywire.ShardStatus, guilds func(shards int) map[int]int) []shard {
+// newShards lists the shards by id with how many guilds each has. handled says which have a bot, if that is known.
+func newShards(statuses []gatewaywire.ShardStatus, guilds func(shards int) map[int]int, handled func(shard int) bool) []shard {
 	shards := make([]shard, 0, len(statuses))
 	if len(statuses) == 0 {
 		return shards
 	}
 	counts := guilds(len(statuses))
 	for _, status := range statuses {
-		shards = append(shards, shard{ID: status.ID, Guilds: counts[status.ID], Status: status.Status, Ping: status.LatencyMS})
+		shards = append(shards, shard{ID: status.ID, Guilds: counts[status.ID], Status: status.Status, Ping: status.LatencyMS, NoBot: handled != nil && !handled(status.ID)})
 	}
 	slices.SortFunc(shards, func(a, b shard) int { return a.ID - b.ID })
 	return shards

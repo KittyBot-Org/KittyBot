@@ -31,7 +31,7 @@ const shardCounts = computed(() => {
     </template>
     <p v-if="!shards.length" class="text-muted">No shards reported.</p>
     <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1.5">
-      <UTooltip v-for="shard in shards" :key="shard.id" :text="`${look(shard).label} · ${shard.ping}ms · ${shard.guilds} servers`">
+      <UTooltip v-for="shard in shards" :key="shard.id" :text="`${shard.no_bot ? 'No bot' : look(shard).label} · ${shard.ping}ms · ${shard.guilds} servers`">
         <div class="flex aspect-square flex-col items-center justify-center rounded-md text-xs font-medium tabular-nums" :class="look(shard).class">
           <span>{{ shard.id }}</span>
           <span class="text-[10px] opacity-75">{{ shard.ping }}ms</span>

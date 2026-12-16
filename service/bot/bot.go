@@ -17,35 +17,43 @@ import (
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/lavaqueue-plugin"
 	"github.com/disgoorg/snowflake/v2"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/cacheclient"
 	"github.com/kittybot-org/kittybot/internal/db"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/gatewaywire"
 	"github.com/kittybot-org/kittybot/internal/moderation"
 	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/shards"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 func New(cfg Config, version string, commit string) (*Bot, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	b := &Bot{
-		Config:        cfg,
-		Version:       version,
-		recoveryDelay: voiceRecoveryDelay,
-		Commit:        commit,
-		ctx:           ctx,
-		cancel:        cancel,
-		watched:       map[snowflake.ID]time.Time{},
-		pending:       map[snowflake.ID]bool{},
+		Config:          cfg,
+		Version:         version,
+		recoveryDelay:   voiceRecoveryDelay,
+		Commit:          commit,
+		ctx:             ctx,
+		cancel:          cancel,
+		watched:         map[snowflake.ID]time.Time{},
+		pending:         map[snowflake.ID]bool{},
+		aloneLeaveAfter: aloneLeaveAfter,
+		failover:        failover{grace: nodeGrace, hold: playerHoldTime},
 	}
 
+	if err := cfg.Bot.Shards.Validate(cfg.Bot.ShardCount); err != nil {
+		cancel()
+		return nil, err
+	}
 	if cfg.Bot.CacheURL == "" {
 		cancel()
 		return nil, fmt.Errorf("cache url is required")
 	}
-	remote, err := newRemoteGateway(cfg.Bot.NATSURL)
+	remote, err := newRemoteGateway(cfg.Bot.NATSURL, cfg.Bot.Shards, cfg.Bot.ShardCount)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -76,7 +84,7 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 	remote.bind(d)
 
 	lavalink := disgolink.New(d.ApplicationID,
-		disgolink.WithPlugins(lavaqueue.New()),
+		disgolink.WithPlugins(lavaqueue.New(), nodeWatcher{b}),
 		disgolink.WithListenerFunc(b.OnLavalinkEvent),
 	)
 
@@ -129,8 +137,18 @@ type Bot struct {
 	recovering    sync.Map
 	recoveryDelay time.Duration
 	playheads     playheads
+	// channels are the voice channels the players play in, by guild.
+	channels sync.Map
+	// leaving are the guilds where the bot leaves its voice channel only to join it again.
+	leaving sync.Map
+	// saveSession replaces the database for the Lavalink sessions in tests.
+	saveSession func(node string, sessionID string) error
+	// queues are copies of the queues, and failover moves players between the Lavalink nodes.
+	queues   queueCopies
+	failover failover
 	// alone pauses the music while the bot is alone in a voice channel and leaves after a while.
-	alone aloneWatcher
+	alone           aloneWatcher
+	aloneLeaveAfter time.Duration
 
 	// commands are the application commands the bot registers, which the website counts.
 	commands []discord.ApplicationCommandCreate
@@ -138,14 +156,19 @@ type Bot struct {
 
 func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 	b.commands = commands
-	if b.Config.Bot.SyncCommands {
+	if err := b.checkShardCount(); err != nil {
+		return err
+	}
+	// The bots share the commands, so the one with the first shard registers them.
+	if b.Config.Bot.SyncCommands && b.Config.Bot.Shards.Has(0) {
 		if err := handler.SyncCommands(b.Discord, commands, b.Config.Bot.GuildIDs); err != nil {
 			slog.Error("failed to sync commands", tint.Err(err))
 		}
 	}
 
-	// The messages and buttons use the application emojis, so the bot can't run without them.
-	if err := ui.SyncEmojis(b.Discord.Rest, b.Discord.ApplicationID); err != nil {
+	// The messages and buttons use the application emojis, so the bot can't run without them. Every bot looks them up,
+	// and the first one creates those that are missing.
+	if err := b.Database.WhileLocked(b.ctx, func() error { return ui.SyncEmojis(b.Discord.Rest, b.Discord.ApplicationID) }); err != nil {
 		return fmt.Errorf("failed to sync application emojis: %w", err)
 	}
 
@@ -155,11 +178,49 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 		return fmt.Errorf("failed to listen for player requests: %w", err)
 	}
 
-	return b.Discord.OpenGateway(context.Background())
+	if err := b.Discord.OpenGateway(context.Background()); err != nil {
+		return err
+	}
+	go b.checkAloneEverywhere()
+	return nil
+}
+
+// name tells this bot from others that handle other shards.
+func (b *Bot) name() string {
+	if b.Config.Bot.Shards.All() {
+		return "all"
+	}
+	return fmt.Sprintf("%s of %d", b.Config.Bot.Shards, b.Config.Bot.ShardCount)
+}
+
+// handles is whether the guild is on one of this bot's shards.
+func (b *Bot) handles(guildID snowflake.ID) bool {
+	set := b.Config.Bot.Shards
+	return set.All() || set.Has(shards.Of(guildID, b.Config.Bot.ShardCount))
+}
+
+// checkShardCount compares the shard count with the gateway's. With different ones, some guilds would have no bot and
+// others several. A gateway that isn't there yet is checked with its events.
+func (b *Bot) checkShardCount() error {
+	configured := b.Config.Bot.ShardCount
+	slog.Info("handling shards", slog.String("shards", b.Config.Bot.Shards.String()), slog.Int("shard_count", configured))
+	if configured == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 3*time.Second)
+	defer cancel()
+	info, err := botwire.Request[gatewaywire.Info](ctx, b.remote.conn(), gatewaywire.SubjectInfo, nil)
+	if err != nil || info.ShardCount == 0 {
+		return nil
+	}
+	if info.ShardCount != configured {
+		return fmt.Errorf("the gateway runs %d shards, but the bot's shard_count is %d", info.ShardCount, configured)
+	}
+	return nil
 }
 
 func (b *Bot) ConnectLavalinkNodes() {
-	nodes, err := b.Database.ListLavalinkNodes(context.Background())
+	nodes, err := b.Database.ListLavalinkNodes(context.Background(), b.name())
 	if err != nil {
 		slog.Error("failed to get lavalink node session ids", tint.Err(err))
 	}
@@ -211,10 +272,7 @@ func (b *Bot) Close() {
 	}
 	if b.Lavalink != nil {
 		for node := range b.Lavalink.Nodes() {
-			if err := b.Database.UpsertLavalinkNode(context.Background(), dbsqlc.UpsertLavalinkNodeParams{
-				Name:      node.Config.Name,
-				SessionID: pgtype.Text{String: node.SessionID(), Valid: true},
-			}); err != nil {
+			if err := b.saveLavalinkSession(context.Background(), node.Config.Name, node.SessionID()); err != nil {
 				slog.Error("failed to set lavalink node session ids", tint.Err(err))
 			}
 		}

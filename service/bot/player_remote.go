@@ -34,6 +34,18 @@ const searchResults = 20
 // into one player event.
 const playerEventDelay = 250 * time.Millisecond
 
+var (
+	// errOtherShard answers a request that came to the wrong bot, which happens for a moment when the shards change.
+	errOtherShard = playerError(botwire.ErrorFailed, "KittyBot is just moving servers around, please try again in a moment")
+	// ErrWaiting says that the player has no Lavalink node right now.
+	ErrWaiting = playerError(botwire.ErrorFailed, "The music server is offline right now. The music goes on as soon as there is one again")
+)
+
+// Waiting is whether the guild's player waits for a Lavalink node to come online.
+func (b *Bot) Waiting(guildID snowflake.ID) bool {
+	return b.failover.isHeld(guildID)
+}
+
 // startPlayerRemote answers the backend's requests about the players.
 func (b *Bot) startPlayerRemote() error {
 	nc := b.remote.conn()
@@ -43,13 +55,19 @@ func (b *Bot) startPlayerRemote() error {
 	if _, err := botwire.Handle(nc, botwire.SubjectStats, b.onStatsRequest); err != nil {
 		return err
 	}
-	if _, err := botwire.Handle(nc, botwire.SubjectPlayerGet, b.onPlayerGet); err != nil {
-		return err
+	handled := []int{botwire.AllShards}
+	if set := b.Config.Bot.Shards; !set.All() {
+		handled = set.IDs()
 	}
-	if _, err := botwire.Handle(nc, botwire.SubjectPlayerCommand, b.onPlayerCommand); err != nil {
-		return err
+	for _, shard := range handled {
+		if _, err := botwire.Handle(nc, botwire.PlayerGetSubject(shard), b.onPlayerGet); err != nil {
+			return err
+		}
+		if _, err := botwire.Handle(nc, botwire.PlayerCommandSubject(shard), b.onPlayerCommand); err != nil {
+			return err
+		}
 	}
-	if _, err := botwire.Handle(nc, botwire.SubjectPlayerSearch, b.onPlayerSearch); err != nil {
+	if _, err := botwire.HandleAny(nc, botwire.SubjectPlayerSearch, b.onPlayerSearch); err != nil {
 		return err
 	}
 	_, err := nc.Subscribe(botwire.SubjectPlayerWatch, b.onPlayerWatch)
@@ -58,14 +76,17 @@ func (b *Bot) startPlayerRemote() error {
 
 func (b *Bot) onStatsRequest(ctx context.Context, request botwire.StatsRequest) botwire.StatsResponse {
 	response := botwire.StatsResponse{
-		Players:  b.ActivePlayers(),
-		Commands: len(b.commands),
-		Version:  b.Version,
-		Commit:   b.Commit,
-		Started:  b.Started,
+		Players:    b.ActivePlayers(),
+		Commands:   len(b.commands),
+		Version:    b.Version,
+		Commit:     b.Commit,
+		Started:    b.Started,
+		Shards:     b.Config.Bot.Shards.IDs(),
+		ShardCount: b.Config.Bot.ShardCount,
 	}
 	for node := range b.Lavalink.Nodes() {
 		response.Nodes = append(response.Nodes, botwire.NodeStatus{
+			Name:   node.Config.Name,
 			Online: node.Status() == disgolink.StatusConnected,
 			Uptime: node.Stats().Uptime.Milliseconds(),
 		})
@@ -100,6 +121,9 @@ func (b *Bot) onPlayerWatch(msg *nats.Msg) {
 
 // PlayerChanged publishes the guild's player to the website soon, if someone watches it there.
 func (b *Bot) PlayerChanged(guildID snowflake.ID) {
+	if b.Lavalink.ExistingPlayer(guildID) != nil {
+		b.copyQueueSoon(guildID)
+	}
 	b.watchMu.Lock()
 	watchedAt, ok := b.watched[guildID]
 	if !ok || time.Since(watchedAt) > 2*botwire.WatchInterval+5*time.Second {
@@ -131,6 +155,9 @@ func (b *Bot) PlayerChanged(guildID snowflake.ID) {
 }
 
 func (b *Bot) onPlayerGet(ctx context.Context, request botwire.PlayerRequest) botwire.PlayerResponse {
+	if !b.handles(request.GuildID) {
+		return botwire.PlayerResponse{Error: errOtherShard}
+	}
 	response := botwire.PlayerResponse{Player: b.playerSnapshot(ctx, request.GuildID)}
 	if request.UserID != 0 {
 		response.ViewerDJ = b.viewerIsDJ(ctx, request.GuildID, request.UserID)
@@ -190,6 +217,17 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 		snapshot.Track = &track
 	}
 
+	if snapshot.Waiting = b.Waiting(guildID); snapshot.Waiting {
+		// Nobody can tell what is in the queue right now, so show what it was.
+		queue, _ := b.queues.get(guildID)
+		if queue.Type != "" {
+			snapshot.QueueType = string(queue.Type)
+		}
+		for _, track := range queue.Tracks {
+			snapshot.Queue = append(snapshot.Queue, wireTrack(track))
+		}
+		return snapshot
+	}
 	queue, err := lavaqueue.GetQueue(ctx, player.Node, guildID)
 	if err == nil {
 		snapshot.QueueType = string(queue.Type)
@@ -229,6 +267,12 @@ func (b *Bot) onPlayerCommand(ctx context.Context, command botwire.PlayerCommand
 		message string
 		err     error
 	)
+	if !b.handles(command.GuildID) {
+		return botwire.PlayerResponse{Error: errOtherShard}
+	}
+	if b.Waiting(command.GuildID) && command.Action != botwire.ActionStop {
+		return botwire.PlayerResponse{Error: ErrWaiting}
+	}
 	switch command.Action {
 	case botwire.ActionPlay:
 		message, err = b.remotePlay(ctx, command)
@@ -522,7 +566,7 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 		return "Resumed the player", nil
 
 	case botwire.ActionStop:
-		if err = player.Destroy(ctx); err != nil {
+		if err = b.DestroyPlayer(ctx, player); err != nil {
 			return "", err
 		}
 		if err = b.Discord.UpdateVoiceState(ctx, guildID, nil, false, false); err != nil {

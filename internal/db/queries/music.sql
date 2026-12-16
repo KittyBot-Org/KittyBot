@@ -1,11 +1,12 @@
 -- name: ListLavalinkNodes :many
 SELECT name, COALESCE(session_id, '') AS session_id
-FROM lavalink_nodes;
+FROM lavalink_nodes
+WHERE bot = $1;
 
 -- name: UpsertLavalinkNode :exec
-INSERT INTO lavalink_nodes (name, session_id)
-VALUES ($1, $2)
-ON CONFLICT (name) DO UPDATE
+INSERT INTO lavalink_nodes (name, bot, session_id)
+VALUES ($1, $2, $3)
+ON CONFLICT (name, bot) DO UPDATE
     SET session_id = EXCLUDED.session_id;
 
 -- name: GetPlaylists :many

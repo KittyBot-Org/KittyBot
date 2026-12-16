@@ -70,6 +70,34 @@ The dev build serves only the API and adds a login without Discord (`/auth/dev-l
 `backend.dev_ids`). The Nuxt dev server forwards the API to `http://127.0.0.1:8080`, or to `KITTYBOT_BACKEND_URL`.
 To log in with Discord, add `<backend.public_url>/auth/callback` as an OAuth2 redirect of the application.
 
+## Running more of it
+
+**Lavalink nodes:** add as many `[[nodes]]` to the bot's config as you like. Each needs the LavaQueue plugin. New players
+go to the node with the least to do. When a node goes offline, its players move to another one with their queue, or wait
+up to two minutes for one.
+
+**Bots:** several bots can share Discord's shards, each with its own config. Set the same `shard_count` for the gateway
+and all bots, and give every shard to exactly one bot:
+
+```toml
+# gateway
+[gateway]
+shard_count = 4
+
+# first bot
+[bot]
+shards = '0-1'
+shard_count = 4
+
+# second bot
+[bot]
+shards = '2, 3'
+shard_count = 4
+```
+
+The bots can use the same Lavalink nodes, each has its own session there. There is one gateway for all shards.
+Changing `shard_count` or who has which shard moves servers to other bots, which ends the music playing there.
+
 ## Database
 
 Queries live in `internal/db/queries` and are generated with [sqlc](https://sqlc.dev) (`sqlc generate`);

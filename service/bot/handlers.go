@@ -30,7 +30,7 @@ func (b *Bot) OnDiscordEvent(event bot.Event) {
 			return
 		}
 		slog.Debug("received voice state update")
-		b.Lavalink.OnVoiceStateUpdate(context.Background(), e.VoiceState.GuildID, e.VoiceState.ChannelID, e.VoiceState.SessionID)
+		b.onOwnVoiceState(context.Background(), e.VoiceState.GuildID, e.VoiceState.ChannelID, e.VoiceState.SessionID)
 		b.PlayerChanged(e.VoiceState.GuildID)
 	case *events.GuildReady:
 		go b.recoverVoice(e.GuildID)
@@ -76,6 +76,7 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 		b.PlayerChanged(e.GuildID)
 
 	case *disgolink.PlayerWebSocketClosedEvent:
+		go b.onVoiceClosed(e.GuildID, int(e.Code))
 		b.PlayerChanged(e.GuildID)
 	}
 }

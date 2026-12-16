@@ -20,6 +20,8 @@ import (
 	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
 	"github.com/kittybot-org/kittybot/internal/filters"
+	"github.com/kittybot-org/kittybot/internal/gatewaywire"
+	"github.com/kittybot-org/kittybot/internal/shards"
 )
 
 // streamKeepAlive is how often the player stream writes a comment, so proxies don't close a quiet stream.
@@ -121,6 +123,31 @@ func playerStatus(code botwire.ErrorCode) int {
 	}
 }
 
+// shardCountAge is how long the backend trusts the number of shards before it asks the gateway again.
+const shardCountAge = 30 * time.Second
+
+// shardOf is the shard a guild is on, which says which bot to ask about its player.
+func (s *Server) shardOf(ctx context.Context, guildID snowflake.ID) (int, error) {
+	count, err := s.shardCount.get("", func() (int, error) {
+		info, err := botwire.Request[gatewaywire.Info](ctx, s.NATS, gatewaywire.SubjectInfo, nil)
+		if err != nil {
+			return 0, err
+		}
+		if info.ShardCount == 0 {
+			return 0, errors.New("the gateway is still starting")
+		}
+		s.lastShardCount.Store(int64(info.ShardCount))
+		return info.ShardCount, nil
+	})
+	if err != nil {
+		// Without the gateway the number is most likely still what it was, and the players go on.
+		if count = int(s.lastShardCount.Load()); count == 0 {
+			return 0, err
+		}
+	}
+	return shards.Of(guildID, count), nil
+}
+
 // writeBotError answers for a request the bot didn't answer.
 func writeBotError(w http.ResponseWriter, r *http.Request, err error) {
 	slog.ErrorContext(r.Context(), "bot request failed", tint.Err(err))
@@ -136,7 +163,12 @@ func writeBotError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (s *Server) handlePlayer(w http.ResponseWriter, r *http.Request, current *session, _ login, guild guildAccess) {
-	response, err := botwire.Request[botwire.PlayerResponse](r.Context(), s.NATS, botwire.SubjectPlayerGet, botwire.PlayerRequest{GuildID: guild.ID, UserID: current.UserID})
+	shard, err := s.shardOf(r.Context(), guild.ID)
+	if err != nil {
+		writeBotError(w, r, err)
+		return
+	}
+	response, err := botwire.Request[botwire.PlayerResponse](r.Context(), s.NATS, botwire.PlayerGetSubject(shard), botwire.PlayerRequest{GuildID: guild.ID, UserID: current.UserID})
 	if err != nil {
 		writeBotError(w, r, err)
 		return
@@ -158,6 +190,11 @@ func (s *Server) handlePlayerEvents(w http.ResponseWriter, r *http.Request, curr
 
 	// Subscribe before asking for the player, so no change slips in between.
 	updates := make(chan *nats.Msg, 16)
+	shard, err := s.shardOf(r.Context(), guild.ID)
+	if err != nil {
+		writeBotError(w, r, err)
+		return
+	}
 	sub, err := s.NATS.ChanSubscribe(botwire.PlayerEventsSubject(guild.ID), updates)
 	if err != nil {
 		writeBotError(w, r, err)
@@ -170,7 +207,7 @@ func (s *Server) handlePlayerEvents(w http.ResponseWriter, r *http.Request, curr
 	watch()
 
 	// Whether the user is a DJ is asked once, with the first player; the events after are the same for everyone.
-	response, err := botwire.Request[botwire.PlayerResponse](r.Context(), s.NATS, botwire.SubjectPlayerGet, botwire.PlayerRequest{GuildID: guild.ID, UserID: current.UserID})
+	response, err := botwire.Request[botwire.PlayerResponse](r.Context(), s.NATS, botwire.PlayerGetSubject(shard), botwire.PlayerRequest{GuildID: guild.ID, UserID: current.UserID})
 	if err != nil {
 		writeBotError(w, r, err)
 		return
@@ -306,7 +343,12 @@ func (s *Server) handlePlayerCommand(w http.ResponseWriter, r *http.Request, cur
 		wanted = &parsed
 	}
 
-	response, err := botwire.Request[botwire.PlayerResponse](r.Context(), s.NATS, botwire.SubjectPlayerCommand, botwire.PlayerCommand{
+	shard, err := s.shardOf(r.Context(), guild.ID)
+	if err != nil {
+		writeBotError(w, r, err)
+		return
+	}
+	response, err := botwire.Request[botwire.PlayerResponse](r.Context(), s.NATS, botwire.PlayerCommandSubject(shard), botwire.PlayerCommand{
 		GuildID:   guild.ID,
 		UserID:    current.UserID,
 		Action:    action,

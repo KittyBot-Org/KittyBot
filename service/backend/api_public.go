@@ -90,7 +90,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		if botStats, err := botwire.Request[botwire.StatsResponse](ctx, s.NATS, botwire.SubjectStats, botwire.StatsRequest{}); err == nil {
+		if botStats, err := botwire.RequestStats(ctx, s.NATS, botwire.StatsRequest{}); err == nil {
 			info.Players = botStats.Players
 			info.Commands = botStats.Commands
 			info.Version = botStats.Version
@@ -115,7 +115,7 @@ func (s *Server) handleShards(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to load shards")
 		return
 	}
-	writeJSON(w, http.StatusOK, newShards(shards, s.shardGuilds))
+	writeJSON(w, http.StatusOK, newShards(shards, s.shardGuilds, nil))
 }
 
 // handleInvite sends the user to add the bot. With guild_id, Discord picks that guild already.

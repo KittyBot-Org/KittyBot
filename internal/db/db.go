@@ -117,6 +117,26 @@ func migrate(ctx context.Context, dsn string) error {
 	return nil
 }
 
+// startLockID is the postgres advisory lock key held while a bot registers what all bots share, see WhileLocked.
+const startLockID int64 = 7_237_427_042
+
+// WhileLocked runs run while no other bot does, for what several bots starting at once would do twice.
+func (d *DB) WhileLocked(ctx context.Context, run func() error) error {
+	// The lock belongs to the connection.
+	conn, err := d.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err = conn.Exec(ctx, "SELECT pg_advisory_lock($1)", startLockID); err != nil {
+		return fmt.Errorf("failed to lock: %w", err)
+	}
+	defer func() {
+		_, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", startLockID)
+	}()
+	return run()
+}
+
 type DB struct {
 	pool *pgxpool.Pool
 	*dbsqlc.Queries

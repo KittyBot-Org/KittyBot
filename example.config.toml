@@ -14,6 +14,10 @@ no_color = false
 # insecure = true
 
 [bot]
+# Which shards this bot handles, as a list of shards and ranges like '0-3, 7'. Leave it at 'all' with a single bot.
+# With several bots, every shard needs exactly one, and all of them and the gateway the same shard_count.
+shards = 'all'
+shard_count = 0
 sync_commands = true
 guild_ids = []
 # rest_url = 'http://localhost:7979/api/v10'
@@ -37,6 +41,8 @@ privacy_url = 'https://kittybot.de/privacy'
 vote_url = 'https://top.gg/bot/0/vote'
 hastebin_url = 'https://hastebin.com'
 
+# The Lavalink nodes, which play the music. Each needs the LavaQueue plugin. With several, new players go to the one with
+# the least to do, and when one goes offline its players move to another. Several bots can use the same nodes.
 [[nodes]]
 name = 'node1'
 address = 'localhost:2333'

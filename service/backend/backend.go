@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -51,6 +52,9 @@ type Server struct {
 	// status caches how everything is doing for the status page, shortly, since it is about right now.
 	status  *ttlCache[string, serviceStatus]
 	started time.Time
+	// shardCount caches how many shards there are, and lastShardCount is the last known number.
+	shardCount     *ttlCache[string, int]
+	lastShardCount atomic.Int64
 	// commands caches the bot's application commands.
 	commands *ttlCache[string, []discord.ApplicationCommand]
 	// application caches the bot's application, which says whether it has the Server Members intent.
@@ -124,6 +128,7 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 		ctx:           ctx,
 		cancel:        cancel,
 		users:         newTTLCache[snowflake.ID, discord.User](10 * time.Minute),
+		shardCount:    newTTLCache[string, int](shardCountAge),
 		logins:        newTTLCache[string, login](time.Minute),
 		stats:         newTTLCache[string, stats](time.Minute),
 		status:        newTTLCache[string, serviceStatus](5 * time.Second),

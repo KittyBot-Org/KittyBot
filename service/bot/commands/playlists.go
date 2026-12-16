@@ -230,11 +230,15 @@ func (c *commands) OnPlaylistAdd(data discord.SlashCommandInteractionData, e *ha
 	if _, err := c.ownPlaylist(e.Ctx, e.User().ID, int64(playlistID)); err != nil {
 		return e.CreateMessage(libraryError(err, "Failed to get playlist"))
 	}
+	node := c.Lavalink.BestNode()
+	if node == nil {
+		return e.CreateMessage(ui.CreateError(bot.ErrWaiting.Message))
+	}
 	if err := e.DeferCreateMessage(false); err != nil {
 		return err
 	}
 
-	tracks, _, err := c.LoadQuery(e.Ctx, c.Lavalink.BestNode(), query, source)
+	tracks, _, err := c.LoadQuery(e.Ctx, node, query, source)
 	if errors.Is(err, bot.ErrNoResults) {
 		_, err = e.UpdateInteractionResponse(ui.UpdateError("No results found for %s", query))
 		return err

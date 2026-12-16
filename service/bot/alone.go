@@ -35,6 +35,28 @@ type aloneGuild struct {
 // checkAlone looks at who is in the bot's voice channel after a voice state in the guild changed. It runs for
 // everyone's voice updates, since someone leaving or joining the bot's channel changes whether it is alone.
 func (b *Bot) checkAlone(guildID snowflake.ID) {
+	b.watchAlone(guildID, false)
+}
+
+// checkAloneEverywhere looks at every voice channel the bot is in when it starts. The people may have left while it was
+// gone, and the bot it was before has forgotten since when it was alone.
+func (b *Bot) checkAloneEverywhere() {
+	caches, ok := b.Discord.Caches.(*cacheclient.Client)
+	if !ok {
+		return
+	}
+	// The players come back from Lavalink at the same time.
+	time.Sleep(2 * b.recoveryDelay)
+	for _, state := range caches.UserVoiceStates(b.Discord.ApplicationID) {
+		if state.ChannelID != nil && b.handles(state.GuildID) {
+			b.watchAlone(state.GuildID, true)
+		}
+	}
+}
+
+// watchAlone starts or stops the watch over a guild. started is set when the bot just started: music that is paused
+// then was most likely paused because the bot was alone already, so it goes on when someone comes back.
+func (b *Bot) watchAlone(guildID snowflake.ID, started bool) {
 	botState, inVoice := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID)
 	alone := inVoice && botState.ChannelID != nil && b.isAlone(guildID, *botState.ChannelID)
 
@@ -61,11 +83,11 @@ func (b *Bot) checkAlone(guildID snowflake.ID) {
 	}
 
 	state = &aloneGuild{}
-	if player := b.Lavalink.ExistingPlayer(guildID); player != nil && player.Track != nil && !player.Track.Info.IsStream && !player.Paused {
+	if player := b.Lavalink.ExistingPlayer(guildID); player != nil && player.Track != nil && !player.Track.Info.IsStream && (started || !player.Paused) {
 		state.paused = true
 		go b.setAlonePaused(guildID, true)
 	}
-	state.leave = time.AfterFunc(aloneLeaveAfter, func() { b.leaveAlone(guildID, state) })
+	state.leave = time.AfterFunc(b.aloneLeaveAfter, func() { b.leaveAlone(guildID, state) })
 	if w.guilds == nil {
 		w.guilds = make(map[snowflake.ID]*aloneGuild)
 	}
@@ -119,7 +141,7 @@ func (b *Bot) leaveAlone(guildID snowflake.ID, state *aloneGuild) {
 	ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
 	defer cancel()
 	if player := b.Lavalink.ExistingPlayer(guildID); player != nil {
-		if err := player.Destroy(ctx); err != nil {
+		if err := b.DestroyPlayer(ctx, player); err != nil {
 			slog.ErrorContext(ctx, "failed to stop the player after being alone", slog.String("guild_id", guildID.String()), tint.Err(err))
 		}
 	}

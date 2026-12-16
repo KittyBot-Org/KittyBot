@@ -140,6 +140,15 @@ func (c *Client) VoiceState(guildID snowflake.ID, userID snowflake.ID) (discord.
 	return state, true
 }
 
+// UserVoiceStates returns the voice states of a user in every guild.
+func (c *Client) UserVoiceStates(userID snowflake.ID) []discord.VoiceState {
+	var states []discord.VoiceState
+	if !c.get(fmt.Sprintf("/api/users/%s/voice-states", userID), &states) {
+		return nil
+	}
+	return states
+}
+
 // VoiceMember is a member in a voice channel, with their permissions there.
 type VoiceMember struct {
 	Member      discord.Member      `json:"member"`

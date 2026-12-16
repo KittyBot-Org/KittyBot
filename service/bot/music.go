@@ -158,7 +158,9 @@ func (b *Bot) ConnectVoice(ctx context.Context, guildID snowflake.ID, channelID 
 	player.Voice = lavalink.VoiceState{}
 
 	if inVoice {
+		b.leaving.Store(guildID, true)
 		if err := b.Discord.UpdateVoiceState(ctx, guildID, nil, false, false); err != nil {
+			b.leaving.Delete(guildID)
 			return fmt.Errorf("leave voice channel: %w", err)
 		}
 	}

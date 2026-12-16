@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/disgo/gateway"
@@ -27,12 +28,14 @@ import (
 type Gateway struct {
 	Config Config
 	info   gatewaywire.Info
-	cache  *Cache
-	rest   rest.Rest
-	nats   *nats.Conn
-	shards sharding.ShardManager
-	http   *http.Server
-	subs   []*nats.Subscription
+	// shardCount is how many shards there are, 0 until it is known.
+	shardCount atomic.Int64
+	cache      *Cache
+	rest       rest.Rest
+	nats       *nats.Conn
+	shards     sharding.ShardManager
+	http       *http.Server
+	subs       []*nats.Subscription
 }
 
 func New(cfg Config, version string, commit string) *Gateway {
@@ -102,6 +105,13 @@ func (g *Gateway) Start() error {
 		return fmt.Errorf("get gateway bot: %w", err)
 	}
 	shardCount := max(gatewayBot.Shards, 1)
+	if configured := g.Config.Gateway.ShardCount; configured > 0 {
+		if configured < shardCount {
+			slog.Warn("fewer shards configured than Discord recommends", slog.Int("count", configured), slog.Int("recommended", shardCount))
+		}
+		shardCount = configured
+	}
+	g.shardCount.Store(int64(shardCount))
 	shardIDs := make([]int, shardCount)
 	for i := range shardIDs {
 		shardIDs[i] = i
@@ -166,9 +176,8 @@ func (g *Gateway) Close() {
 func (g *Gateway) onEvent(shard gateway.Gateway, eventType gateway.EventType, sequence int, event gateway.EventData) {
 	if eventType == gateway.EventTypeRaw {
 		g.forwardRaw(shard, sequence, event)
-		return
 	}
-	g.cache.Handle(event)
+	// The same event comes again without being raw, but forwardRaw remembered it already.
 }
 
 func (g *Gateway) forwardRaw(shard gateway.Gateway, sequence int, event gateway.EventData) {
@@ -181,17 +190,24 @@ func (g *Gateway) forwardRaw(shard gateway.Gateway, sequence int, event gateway.
 		slog.Error("failed to read raw gateway event", tint.Err(err))
 		return
 	}
+	// Remember it before telling the bot, which asks the cache about what it hears.
+	if data, err := gateway.UnmarshalEventData(payload, raw.EventType); err == nil {
+		g.cache.Handle(data)
+	} else {
+		slog.Error("failed to read gateway event", slog.String("type", string(raw.EventType)), tint.Err(err))
+	}
 	body, err := json.Marshal(gatewaywire.Event{
-		Type:     raw.EventType,
-		Sequence: sequence,
-		ShardID:  shard.ShardID(),
-		Data:     payload,
+		Type:       raw.EventType,
+		Sequence:   sequence,
+		ShardID:    shard.ShardID(),
+		ShardCount: int(g.shardCount.Load()),
+		Data:       payload,
 	})
 	if err != nil {
 		slog.Error("failed to encode gateway event", tint.Err(err))
 		return
 	}
-	if err = g.nats.Publish(gatewaywire.SubjectEvents, body); err != nil {
+	if err = g.nats.Publish(gatewaywire.EventsSubject(shard.ShardID()), body); err != nil {
 		slog.Error("failed to publish gateway event", slog.String("type", string(raw.EventType)), tint.Err(err))
 	}
 }
@@ -228,7 +244,9 @@ func (g *Gateway) onSend(msg *nats.Msg) {
 }
 
 func (g *Gateway) onInfo(msg *nats.Msg) {
-	data, err := json.Marshal(g.info)
+	info := g.info
+	info.ShardCount = int(g.shardCount.Load())
+	data, err := json.Marshal(info)
 	if err != nil {
 		slog.Error("failed to encode info", tint.Err(err))
 		return

@@ -313,6 +313,7 @@ func (q *Queries) ListGuildPlaylists(ctx context.Context, guildID int64) ([]List
 const listLavalinkNodes = `-- name: ListLavalinkNodes :many
 SELECT name, COALESCE(session_id, '') AS session_id
 FROM lavalink_nodes
+WHERE bot = $1
 `
 
 type ListLavalinkNodesRow struct {
@@ -320,8 +321,8 @@ type ListLavalinkNodesRow struct {
 	SessionID string
 }
 
-func (q *Queries) ListLavalinkNodes(ctx context.Context) ([]ListLavalinkNodesRow, error) {
-	rows, err := q.db.Query(ctx, listLavalinkNodes)
+func (q *Queries) ListLavalinkNodes(ctx context.Context, bot string) ([]ListLavalinkNodesRow, error) {
+	rows, err := q.db.Query(ctx, listLavalinkNodes, bot)
 	if err != nil {
 		return nil, err
 	}
@@ -824,19 +825,20 @@ func (q *Queries) UnsharePlaylistFromGuild(ctx context.Context, arg UnsharePlayl
 }
 
 const upsertLavalinkNode = `-- name: UpsertLavalinkNode :exec
-INSERT INTO lavalink_nodes (name, session_id)
-VALUES ($1, $2)
-ON CONFLICT (name) DO UPDATE
+INSERT INTO lavalink_nodes (name, bot, session_id)
+VALUES ($1, $2, $3)
+ON CONFLICT (name, bot) DO UPDATE
     SET session_id = EXCLUDED.session_id
 `
 
 type UpsertLavalinkNodeParams struct {
 	Name      string
+	Bot       string
 	SessionID pgtype.Text
 }
 
 func (q *Queries) UpsertLavalinkNode(ctx context.Context, arg UpsertLavalinkNodeParams) error {
-	_, err := q.db.Exec(ctx, upsertLavalinkNode, arg.Name, arg.SessionID)
+	_, err := q.db.Exec(ctx, upsertLavalinkNode, arg.Name, arg.Bot, arg.SessionID)
 	return err
 }
 
