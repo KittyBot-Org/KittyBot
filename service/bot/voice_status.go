@@ -19,12 +19,8 @@ import (
 )
 
 // The bot shows the playing song as the status of its voice channel, if the guild has that on. Every status it sets starts
-// with one of the icons below, which tells it from one a person set. Those stay as they are.
-const (
-	statusPlaying = "🎶 "
-	statusPaused  = "⏸️ "
-	statusWaiting = "⏳ "
-)
+// with one of the application's emojis or statusWaiting, which tells it from one a person set. Those stay as they are.
+const statusWaiting = "⏳"
 
 const (
 	// voiceStatusDelay collects the changes of one action, like skipping several songs, into one status.
@@ -99,12 +95,7 @@ func (s *voiceStatuses) refuse(channelID snowflake.ID) {
 
 // isOwnStatus is whether the bot set the status.
 func isOwnStatus(status string) bool {
-	for _, prefix := range []string{statusPlaying, statusPaused, statusWaiting} {
-		if strings.HasPrefix(status, strings.TrimSpace(prefix)) {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(status, statusWaiting) || ui.StartsWithIcon(status)
 }
 
 // songStatus is the status for a song.
@@ -112,19 +103,19 @@ func songStatus(track *lavalink.Track, paused bool, waiting bool) string {
 	if track == nil {
 		return ""
 	}
-	icon := statusPlaying
+	icon := ui.Icon(ui.IconPlay)
 	switch {
 	case waiting:
 		icon = statusWaiting
 	case paused:
-		icon = statusPaused
+		icon = ui.Icon(ui.IconPause)
 	}
 	text := track.Info.Title
 	// Many videos have the artist in their title already.
 	if author := track.Info.Author; author != "" && author != "Unknown Author" && !strings.Contains(strings.ToLower(text), strings.ToLower(author)) {
 		text += " · " + author
 	}
-	return ui.Trim(icon+text, maxVoiceStatus)
+	return ui.Trim(icon+" "+text, maxVoiceStatus)
 }
 
 // VoiceStatusChanged shows or clears the status after the guild's setting changed.

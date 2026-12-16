@@ -47,6 +47,11 @@ func Icon(name string) string {
 	return fmt.Sprintf("<:%s:%s>", emoji.Name, emoji.ID)
 }
 
+// StartsWithIcon is whether the text starts with one of the application emojis, also when Discord only left its name.
+func StartsWithIcon(text string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(text, "<"), ":"+emojiPrefix)
+}
+
 var (
 	emojisMu sync.RWMutex
 	emojis   = map[string]snowflake.ID{}

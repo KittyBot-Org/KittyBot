@@ -15,9 +15,11 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 
 	"github.com/kittybot-org/kittybot/internal/cacheclient"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 func TestSongStatus(t *testing.T) {
+	playing, paused := ui.Icon(ui.IconPlay), ui.Icon(ui.IconPause)
 	song := &lavalink.Track{Info: lavalink.TrackInfo{Title: "One More Time", Author: "Daft Punk"}}
 	video := &lavalink.Track{Info: lavalink.TrackInfo{Title: "Daft Punk - One More Time", Author: "Daft Punk"}}
 	tests := []struct {
@@ -26,10 +28,10 @@ func TestSongStatus(t *testing.T) {
 		paused, waiting bool
 		want            string
 	}{
-		{"playing", song, false, false, "🎶 One More Time · Daft Punk"},
-		{"paused", song, true, false, "⏸️ One More Time · Daft Punk"},
+		{"playing", song, false, false, playing + " One More Time · Daft Punk"},
+		{"paused", song, true, false, paused + " One More Time · Daft Punk"},
 		{"waiting", song, true, true, "⏳ One More Time · Daft Punk"},
-		{"artist in the title", video, false, false, "🎶 Daft Punk - One More Time"},
+		{"artist in the title", video, false, false, playing + " Daft Punk - One More Time"},
 		{"nothing", nil, false, false, ""},
 	}
 	for _, test := range tests {
@@ -41,7 +43,11 @@ func TestSongStatus(t *testing.T) {
 			t.Errorf("%s: the bot doesn't know its own status", test.name)
 		}
 	}
-	if isOwnStatus("movie night") {
+	// Discord may replace an emoji with its name.
+	if !isOwnStatus(":kb_i_play: Song") {
+		t.Error("the bot doesn't know its status without the emoji")
+	}
+	if isOwnStatus("movie night") || isOwnStatus("<:party:1> movie night") {
 		t.Error("a person's status counts as the bot's")
 	}
 }
@@ -77,7 +83,7 @@ func TestVoiceStatus(t *testing.T) {
 		b.voiceStatuses.mu.Lock()
 		defer b.voiceStatuses.mu.Unlock()
 		shown := b.voiceStatuses.get(10)
-		shown.channel, shown.text = 20, "🎶 Song"
+		shown.channel, shown.text = 20, ui.Icon(ui.IconPlay)+" Song"
 	}
 
 	show()
@@ -111,7 +117,7 @@ func TestVoiceStatus(t *testing.T) {
 	enabled = false
 	b.syncVoiceStatus(10, shown, true)
 	const put = "PUT /channels/20/voice-status "
-	if want := []string{put + "🎶 Song", put + "⏸️ Song", put}; !slices.Equal(sent, want) {
+	if want := []string{put + ui.Icon(ui.IconPlay) + " Song", put + ui.Icon(ui.IconPause) + " Song", put}; !slices.Equal(sent, want) {
 		t.Errorf("sent %q, want %q", sent, want)
 	}
 
