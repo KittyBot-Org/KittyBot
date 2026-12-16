@@ -80,7 +80,8 @@ To log in with Discord, add `<backend.public_url>/auth/callback` as an OAuth2 re
 
 **Lavalink nodes:** add as many `[[lavalink_nodes]]` to the bot's config as you like. Each needs the LavaQueue plugin. New players
 go to the node with the least to do. When a node goes offline, its players move to another one with their queue, or wait
-up to two minutes for one.
+up to two minutes for one. Before restarting a node, move its players off it on the website's dev page. New players can
+still land on it until it is down.
 
 **Bots and gateways:** several of each can share Discord's shards, each with its own config. Set the same `shard_count`
 everywhere, and give every shard to exactly one gateway and one bot. They don't have to be split the same way:

@@ -47,7 +47,7 @@ const builds = computed(() =>
         <h2 class="font-semibold">Nodes</h2>
         <p v-if="!data.nodes?.length" class="text-sm text-muted">No nodes.</p>
         <div v-else class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          <NodeCard v-for="node in data.nodes" :key="node.address" :node="node" />
+          <NodeCard v-for="node in data.nodes" :key="node.address" :node="node" :others="data.nodes.filter((other) => other !== node)" @moved="(refresh(), refreshServices())" />
         </div>
       </section>
 

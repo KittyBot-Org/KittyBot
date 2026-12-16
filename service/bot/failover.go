@@ -14,6 +14,8 @@ import (
 	"github.com/disgoorg/lavaqueue-plugin"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/topi314/tint"
+
+	"github.com/kittybot-org/kittybot/internal/botwire"
 )
 
 // When a Lavalink node goes offline, its players move to another one. Without another one the bot holds on to them for a
@@ -71,13 +73,13 @@ func (f *failover) setUsable(node *disgolink.Node, usable bool) {
 	f.ready[node] = true
 }
 
-// best is the usable node with the least to do, nil when there is none.
-func (f *failover) best() *disgolink.Node {
+// best is the usable node with the least to do besides except, nil when there is none.
+func (f *failover) best(except *disgolink.Node) *disgolink.Node {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var best *disgolink.Node
 	for node := range f.ready {
-		if node.Status() == disgolink.StatusConnected && (best == nil || node.Stats().Better(best.Stats())) {
+		if node != except && node.Status() == disgolink.StatusConnected && (best == nil || node.Stats().Better(best.Stats())) {
 			best = node
 		}
 	}
@@ -158,7 +160,7 @@ func (b *Bot) onNodeOffline(node *disgolink.Node, at time.Time) {
 	if len(players) == 0 {
 		return
 	}
-	target := b.failover.best()
+	target := b.failover.best(node)
 	if target == nil {
 		logger.Warn("no other lavalink node is online, waiting for one", slog.Int("players", len(players)), slog.Duration("timeout", b.failover.hold))
 		for _, player := range players {
@@ -166,7 +168,7 @@ func (b *Bot) onNodeOffline(node *disgolink.Node, at time.Time) {
 		}
 		return
 	}
-	if moved := b.movePlayers(target, players); len(moved) > 0 {
+	if moved := b.movePlayers(target, players, false); len(moved) > 0 {
 		go b.replaceNode(node, moved)
 	}
 }
@@ -255,8 +257,8 @@ func (b *Bot) DestroyPlayer(ctx context.Context, player *disgolink.Player) error
 }
 
 // movePlayers gives the players to a node, and returns those that are there now. One that can't move waits for the next
-// node, or ends when there is no voice connection to bring along.
-func (b *Bot) movePlayers(target *disgolink.Node, players []*disgolink.Player) []snowflake.ID {
+// node, or ends when there is no voice connection to bring along. playing is whether they still play on their old node.
+func (b *Bot) movePlayers(target *disgolink.Node, players []*disgolink.Player, playing bool) []snowflake.ID {
 	var (
 		wg    sync.WaitGroup
 		mu    sync.Mutex
@@ -273,7 +275,7 @@ func (b *Bot) movePlayers(target *disgolink.Node, players []*disgolink.Player) [
 				return
 			}
 			logger := slog.With(slog.String("guild_id", guildID.String()), slog.String("node", target.Config.Name))
-			err := b.movePlayer(target, player)
+			err := b.movePlayer(target, player, playing)
 			switch {
 			case errors.Is(err, errNoVoice):
 				logger.Warn("stopping a player without a voice connection")
@@ -295,20 +297,31 @@ func (b *Bot) movePlayers(target *disgolink.Node, players []*disgolink.Player) [
 	return moved
 }
 
-// movePlayer makes the player on target what it was on its node.
-func (b *Bot) movePlayer(target *disgolink.Node, player *disgolink.Player) error {
+// movePlayer makes the player on target what it was on its node. With playing, it ends there right before target takes
+// the voice connection, which only one of them can have.
+func (b *Bot) movePlayer(target *disgolink.Node, player *disgolink.Player, playing bool) error {
 	ctx, cancel := context.WithTimeout(b.ctx, playerMoveTimeout)
 	defer cancel()
 
 	// Updating the player takes over what the node answers, so remember how it was.
 	track, voice, paused, before := player.Track, player.Voice, player.Paused, player.Node
+	endBefore := func() {
+		if !playing {
+			return
+		}
+		if err := before.Rest.DestroyPlayer(ctx, player.GuildID); err != nil && !IsNotFound(err) {
+			slog.WarnContext(ctx, "failed to end a player that moves away", slog.String("guild_id", player.GuildID.String()), tint.Err(err))
+		}
+	}
 	if track == nil {
 		// Nothing plays. The next song joins the voice channel again when there is no connection.
 		player.Node = target
 		if voice.Token == "" || voice.Endpoint == "" || voice.SessionID == "" {
 			player.Voice = lavalink.VoiceState{}
+			endBefore()
 			return nil
 		}
+		endBefore()
 		if err := player.Update(ctx, disgolink.WithVoice(voice), disgolink.WithVolume(player.Volume), disgolink.WithPaused(paused), disgolink.WithFilters(player.Filters)); err != nil {
 			player.Node, player.Voice = before, voice
 			return err
@@ -354,6 +367,7 @@ func (b *Bot) movePlayer(target *disgolink.Node, player *disgolink.Player) error
 		b.playheads.freeze(player.GuildID, position)
 		return err
 	}
+	endBefore()
 	if !rejoins {
 		// Lavalink connects right away, and says so when Discord doesn't take the connection anymore.
 		if err = player.Update(ctx, disgolink.WithVoice(voice)); err != nil {
@@ -374,14 +388,7 @@ func (b *Bot) movePlayer(target *disgolink.Node, player *disgolink.Player) error
 // replaceNode connects to a node anew after its players moved away. If it only lost the connection, its session would
 // otherwise come back with those players, and disgolink would take its events about them for the moved ones'.
 func (b *Bot) replaceNode(node *disgolink.Node, moved []snowflake.ID) {
-	b.failover.retire(node)
-	// This waits for an attempt to connect that is under way.
-	node.Close()
-	b.Lavalink.RemoveNode(node.Config.Name)
-
-	config := node.Config
-	config.SessionID = ""
-	go b.addLavalinkNode(config)
+	b.reconnectNode(node)
 
 	// The node forgets the session by itself after a while. Until then it may still play.
 	for _, guildID := range moved {
@@ -393,6 +400,75 @@ func (b *Bot) replaceNode(node *disgolink.Node, moved []snowflake.ID) {
 			return
 		}
 	}
+}
+
+// reconnectNode gives up the connection to a node and its session, and connects anew.
+func (b *Bot) reconnectNode(node *disgolink.Node) {
+	b.failover.retire(node)
+	// This waits for an attempt to connect that is under way.
+	node.Close()
+	b.Lavalink.RemoveNode(node.Config.Name)
+
+	config := node.Config
+	config.SessionID = ""
+	go b.addLavalinkNode(config)
+}
+
+// MoveNodePlayers moves the players of a node that works to another one, like before restarting it. Without a target it
+// takes the one with the least to do. It returns how many players the node had, and how many of them moved. The others
+// wait for a node, which is their old one as soon as it is connected again. The error is a *botwire.Error to show.
+func (b *Bot) MoveNodePlayers(from *disgolink.Node, target *disgolink.Node) (moved int, total int, err error) {
+	b.failover.moving.Lock()
+	defer b.failover.moving.Unlock()
+	if !b.failover.usable(from) {
+		return 0, 0, playerError(botwire.ErrorNoPlayer, "%s is offline, its players move by themselves", from.Config.Name)
+	}
+	if target == nil {
+		if target = b.failover.best(from); target == nil {
+			return 0, 0, playerError(botwire.ErrorNoPlayer, "There is no other node online")
+		}
+	}
+	if target == from {
+		return 0, 0, playerError(botwire.ErrorBadRequest, "The players are on %s already", from.Config.Name)
+	}
+	if !b.failover.usable(target) || target.Status() != disgolink.StatusConnected {
+		return 0, 0, playerError(botwire.ErrorNoPlayer, "%s is offline", target.Config.Name)
+	}
+	players := b.playersOn(from)
+	if len(players) == 0 {
+		return 0, 0, nil
+	}
+	// The copies can be a moment behind, and here the node can still tell.
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, playerMoves)
+	for _, player := range players {
+		wg.Go(func() {
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			b.copyQueue(player.GuildID)
+		})
+	}
+	wg.Wait()
+
+	slog.Info("moving all players off a lavalink node", slog.String("node", from.Config.Name), slog.String("target", target.Config.Name), slog.Int("players", len(players)))
+	// disgolink would take what the node says about the ended players for the moved ones', so stop listening to it first.
+	// The music plays on there until each player moves.
+	b.reconnectNode(from)
+	// Some may have come while the queues were copied.
+	players = b.playersOn(from)
+	done := b.movePlayers(target, players, true)
+	for _, player := range players {
+		if slices.Contains(done, player.GuildID) {
+			continue
+		}
+		// Whoever takes it next starts it again.
+		ctx, cancel := context.WithTimeout(b.ctx, 3*time.Second)
+		if err := from.Rest.DestroyPlayer(ctx, player.GuildID); err != nil && !IsNotFound(err) {
+			slog.WarnContext(ctx, "failed to end a player that couldn't move", slog.String("guild_id", player.GuildID.String()), tint.Err(err))
+		}
+		cancel()
+	}
+	return len(done), len(players), nil
 }
 
 // hasLavaQueue is whether the node has the plugin for the queues. When it can't tell, it counts as having it.

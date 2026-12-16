@@ -78,6 +78,7 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.HandleFunc("POST /api/guilds/{guild}/player/{action}", s.requirePlayer(s.handlePlayerCommand))
 
 	mux.HandleFunc("GET /api/dev/guilds", s.requireLogin(s.handleDevGuilds))
+	mux.HandleFunc("POST /api/dev/nodes/move", s.requireLogin(s.handleDevMoveNode))
 
 	mux.HandleFunc("POST /webhooks/votes/{botlist}", s.handleVote)
 
@@ -98,6 +99,35 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.Handle("/", spa)
 
 	return securityHeaders(s.sameOrigin(s.loadSession(gzipJSON(mux)))), nil
+}
+
+// handleDevMoveNode moves KittyBot's players off a Lavalink node, for the bot's developers. from and to are the addresses
+// of nodes. Without to, the bot picks the one with the least to do.
+func (s *Server) handleDevMoveNode(w http.ResponseWriter, r *http.Request, current *session, _ login) {
+	if !s.isDev(current.UserID) {
+		writeError(w, http.StatusForbidden, "Only KittyBot's developers can do this")
+		return
+	}
+	var request botwire.NodeMoveRequest
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	if request.From == "" {
+		writeError(w, http.StatusBadRequest, "Tell me which node to move the players off")
+		return
+	}
+	slog.InfoContext(r.Context(), "a dev moves all players off a lavalink node", slog.String("user_id", current.UserID.String()), slog.String("from", request.From), slog.String("to", request.To))
+	response, err := botwire.RequestNodeMove(r.Context(), s.NATS, request)
+	if err != nil {
+		writeBotError(w, r, err)
+		return
+	}
+	// With several bots, some may have moved theirs anyway.
+	if response.Error != nil && response.Moved == 0 {
+		writeError(w, playerStatus(response.Error.Code), response.Error.Message)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"players": response.Players, "moved": response.Moved})
 }
 
 type devGuild struct {

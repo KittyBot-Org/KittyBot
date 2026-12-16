@@ -16,6 +16,8 @@ import (
 const (
 	// SubjectStats is a request every bot answers with its numbers, like how many players are playing, see RequestStats.
 	SubjectStats = "kittybot.bot.stats"
+	// SubjectNodeMove is a request every bot answers after it moved its players off a Lavalink node, see RequestNodeMove.
+	SubjectNodeMove = "kittybot.bot.node.move"
 	// subjectPlayerGet is the prefix of the request/reply for a guild's player, see PlayerGetSubject.
 	subjectPlayerGet = "kittybot.bot.player.get."
 	// subjectPlayerCommand is the prefix of the request/reply that changes a guild's player, see PlayerCommandSubject.
@@ -195,6 +197,35 @@ func (n NodeStatus) merge(other NodeStatus) NodeStatus {
 	return n
 }
 
+// NodeMoveRequest asks the bots to move their players off a Lavalink node. From and To are addresses, since the bots can
+// have different names for the same node. Without To, each bot takes its node with the least to do.
+type NodeMoveRequest struct {
+	From string `json:"from"`
+	To   string `json:"to,omitempty"`
+}
+
+type NodeMoveResponse struct {
+	Error *Error `json:"error,omitempty"`
+	// Shards and ShardCount are those of StatsResponse.
+	Shards     []int `json:"shards,omitempty"`
+	ShardCount int   `json:"shard_count,omitempty"`
+	// Players is how many players the node had, and Moved how many of them are on another node now. The rest waits for one.
+	Players int `json:"players"`
+	Moved   int `json:"moved"`
+}
+
+// mergeNodeMoves adds up the answers of the bots, with the first error.
+func mergeNodeMoves(responses []NodeMoveResponse) (merged NodeMoveResponse) {
+	for _, response := range responses {
+		merged.Players += response.Players
+		merged.Moved += response.Moved
+		if merged.Error == nil {
+			merged.Error = response.Error
+		}
+	}
+	return merged
+}
+
 // GuildPlayer sums up one guild's player for the dev page.
 type GuildPlayer struct {
 	GuildID     snowflake.ID `json:"guild_id"`
@@ -217,8 +248,9 @@ type PlayerRequest struct {
 // Player is a guild's player as the website shows it.
 type Player struct {
 	GuildID snowflake.ID `json:"guild_id"`
-	// Active is false when the bot has no player in the guild; the other fields are then empty.
-	Active         bool          `json:"active"`
+	// Active is false when the bot has no player in the guild; the fields about the music are then empty.
+	Active bool `json:"active"`
+	// VoiceChannelID is the voice channel the bot is in, also without a player.
 	VoiceChannelID *snowflake.ID `json:"voice_channel_id"`
 	Track          *Track        `json:"track"`
 	// Position is how far into Track the player was at PositionAt, in milliseconds.

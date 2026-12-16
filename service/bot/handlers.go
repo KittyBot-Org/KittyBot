@@ -24,10 +24,9 @@ func (b *Bot) OnDiscordEvent(event bot.Event) {
 		// Anyone joining or leaving can leave the bot alone, or keep it company again.
 		b.checkAlone(e.VoiceState.GuildID)
 		if e.VoiceState.UserID != b.Discord.ApplicationID {
-			// A DJ joining or leaving can turn DJ mode on or off, which the website's player shows.
-			if b.Lavalink.ExistingPlayer(e.VoiceState.GuildID) != nil {
-				b.PlayerChanged(e.VoiceState.GuildID)
-			}
+			// The website's player shows whether its user is in the right voice channel, also before anything plays. A
+			// DJ joining or leaving can turn DJ mode on or off too.
+			b.PlayerChanged(e.VoiceState.GuildID)
 			return
 		}
 		slog.Debug("received voice state update")

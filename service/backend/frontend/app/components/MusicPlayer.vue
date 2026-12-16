@@ -8,7 +8,6 @@ const { view, position, connected, error, pending, command } = usePlayer(guildID
 
 const player = computed(() => view.value?.player ?? null);
 const track = computed(() => player.value?.track ?? null);
-const active = computed(() => !!player.value?.active);
 const inVoice = computed(() => !!view.value?.user_voice_channel_id);
 // The user has to be in the bot's voice channel to control it, like with the slash commands.
 const inBotChannel = computed(() => !player.value?.voice_channel_id || player.value.voice_channel_id === view.value?.user_voice_channel_id);
@@ -278,14 +277,22 @@ async function removeLiked(id: number) {
       <USkeleton class="h-64 w-full" />
     </div>
     <template v-else>
-      <UAlert v-if="!inVoice" color="neutral" variant="subtle" icon="i-lucide-headphones" title="Join a voice channel" description="Join a voice channel in this server, then you can play music there from here." />
       <UAlert
-        v-else-if="active && !inBotChannel"
+        v-if="!inVoice && !inBotChannel"
+        color="neutral"
+        variant="subtle"
+        icon="i-lucide-headphones"
+        title="Join KittyBot's voice channel"
+        :description="`Join ${botChannelName ?? 'the voice channel KittyBot is in'}, then you can play and control the music from here.`"
+      />
+      <UAlert v-else-if="!inVoice" color="neutral" variant="subtle" icon="i-lucide-headphones" title="Join a voice channel" description="Join a voice channel in this server, then you can play music there from here." />
+      <UAlert
+        v-else-if="!inBotChannel"
         color="warning"
         variant="subtle"
         icon="i-lucide-triangle-alert"
-        title="KittyBot is playing in another channel"
-        :description="`Join ${botChannelName ?? 'its voice channel'} to control the music.`"
+        :title="track ? 'KittyBot is playing in another channel' : 'KittyBot is in another channel'"
+        :description="`Join ${botChannelName ?? 'its voice channel'} to play and control the music.`"
       />
       <UAlert v-if="player?.waiting" color="warning" variant="subtle" icon="i-lucide-server-off" title="The music server is offline" description="The music goes on by itself as soon as there is one again." />
 

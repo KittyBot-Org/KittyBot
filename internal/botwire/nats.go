@@ -73,6 +73,25 @@ func RequestStats(ctx context.Context, nc *nats.Conn, request StatsRequest) (Sta
 	return MergeStats(responses), nil
 }
 
+// RequestNodeMove has every bot move its players off a Lavalink node and adds up what they did. The error is
+// nats.ErrNoResponders when there is no bot at all.
+func RequestNodeMove(ctx context.Context, nc *nats.Conn, request NodeMoveRequest) (NodeMoveResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	// Some bots have more to move than others, so the first answer says nothing about the rest.
+	responses, err := gather.Replies(ctx, nc, SubjectNodeMove, request, 0, func(responses []NodeMoveResponse) bool {
+		stats := make([]StatsResponse, len(responses))
+		for i, response := range responses {
+			stats[i] = StatsResponse{Shards: response.Shards, ShardCount: response.ShardCount}
+		}
+		return MergeStats(stats).complete()
+	})
+	if err != nil {
+		return NodeMoveResponse{}, err
+	}
+	return mergeNodeMoves(responses), nil
+}
+
 // HandleAny is Handle for what any bot can answer: with several of them, each request goes to one.
 func HandleAny[Req any, Resp any](nc *nats.Conn, subject string, handle func(ctx context.Context, request Req) Resp) (*nats.Subscription, error) {
 	return nc.QueueSubscribe(subject, "bots", answer(subject, handle))

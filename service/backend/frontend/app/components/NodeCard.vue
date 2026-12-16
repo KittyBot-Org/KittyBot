@@ -1,8 +1,35 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from "@nuxt/ui";
 import type { DevNode } from "~/utils/types";
 
 // NodeCard shows everything a Lavalink node tells about itself, for the dev page.
-const props = defineProps<{ node: DevNode }>();
+// others are the nodes its players can move to.
+const props = defineProps<{ node: DevNode; others: DevNode[] }>();
+const emit = defineEmits<{ moved: [] }>();
+
+const toast = useToast();
+const { run, pending } = useApiAction();
+
+async function move(to?: DevNode) {
+  const result = await run(() => $fetch<{ players: number; moved: number }>("/api/dev/nodes/move", { method: "POST", body: { from: props.node.address, to: to?.address } }));
+  if (!result) return;
+  const { players, moved } = result;
+  const all = moved === players;
+  toast.add({
+    title: all ? `Moved ${moved} ${moved === 1 ? "player" : "players"} off ${props.node.name}` : `Moved ${moved} of ${players} players off ${props.node.name}, the others wait for a node`,
+    color: all ? "success" : "warning",
+    icon: all ? "i-lucide-check" : "i-lucide-triangle-alert",
+  });
+  emit("moved");
+}
+
+const targets = computed(() => props.others.filter((other) => other.online));
+const moveItems = computed<DropdownMenuItem[][]>(() => [
+  // Lavalink has no way to take over the songs played before.
+  [{ type: "label", label: "The music goes on, the history is lost" }],
+  [{ label: "Least busy node", icon: "i-lucide-sparkles", onSelect: () => move() }],
+  targets.value.map((other) => ({ label: other.name, icon: "i-lucide-server", onSelect: () => move(other) })),
+]);
 
 const mebibytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024).toLocaleString()} MiB`;
 const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
@@ -56,6 +83,9 @@ const lists = computed(() => {
           <p class="truncate text-sm text-muted">{{ node.address }}</p>
         </div>
         <div class="flex shrink-0 items-center gap-2">
+          <UDropdownMenu v-if="node.online && node.players" :items="moveItems" :content="{ align: 'end' }" :disabled="!targets.length || pending">
+            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-arrow-right-left" label="Move players" :loading="pending" :disabled="!targets.length" />
+          </UDropdownMenu>
           <UModal v-if="node.info" :title="node.name" description="What the node answers on /v4/info" :ui="{ content: 'max-w-3xl' }">
             <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-braces" label="JSON" />
             <template #body><JsonView :value="node.info" /></template>

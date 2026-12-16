@@ -31,7 +31,8 @@ type fakeNode struct {
 	mu      sync.Mutex
 	offline bool
 	session int
-	conns   []*websocket.Conn
+	// conns are the connections by session.
+	conns   map[string]*websocket.Conn
 	players map[string]map[string]any
 	queues  map[string][]lavaqueue.QueueTrack
 	// skipped is set when a queue came while nothing played, which starts its first song.
@@ -39,6 +40,10 @@ type fakeNode struct {
 	plugin  string
 	// refuses is a voice session Discord doesn't take anymore.
 	refuses string
+	// broken fails every change of a player.
+	broken bool
+	// onVoice runs when a player gets a voice connection.
+	onVoice func()
 }
 
 func newFakeNode(t *testing.T, name string) *fakeNode {
@@ -60,6 +65,14 @@ func newFakeNode(t *testing.T, name string) *fakeNode {
 			_, _ = w.Write([]byte(`{"status":500,"message":"Failed to connect to voice server"}`))
 			return
 		}
+		if n.broken {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"status":500,"message":"broken"}`))
+			return
+		}
+		if update["voice"] != nil && n.onVoice != nil {
+			n.onVoice()
+		}
 		player := n.players[guild]
 		if player == nil {
 			player = map[string]any{"guildId": guild}
@@ -71,8 +84,19 @@ func newFakeNode(t *testing.T, name string) *fakeNode {
 		_ = json.NewEncoder(w).Encode(player)
 	})
 	mux.HandleFunc("DELETE /v4/sessions/{session}/players/{guild}", func(w http.ResponseWriter, r *http.Request) {
-		delete(n.players, r.PathValue("guild"))
+		guild := r.PathValue("guild")
+		if n.players[guild] != nil {
+			// Lavalink tells the session the player is from.
+			if conn := n.conns[r.PathValue("session")]; conn != nil {
+				_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"op":"event","type":"TrackEndEvent","guildId":%q,"track":{"encoded":"song","info":{}},"reason":"cleanup"}`, guild))
+				_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"op":"event","type":"WebSocketClosedEvent","guildId":%q,"code":1000,"reason":"","byRemote":false}`, guild))
+			}
+		}
+		delete(n.players, guild)
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /v4/sessions/{session}/players/{guild}/queue", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"mode": "repeat_queue", "tracks": n.queues[r.PathValue("guild")]})
 	})
 	mux.HandleFunc("PATCH /v4/sessions/{session}/players/{guild}/queue", func(w http.ResponseWriter, r *http.Request) {
 		var update struct {
@@ -104,7 +128,6 @@ func newFakeNode(t *testing.T, name string) *fakeNode {
 }
 
 func (n *fakeNode) reset() {
-	n.session++
 	n.players = map[string]map[string]any{}
 	n.queues = map[string][]lavaqueue.QueueTrack{}
 }
@@ -120,8 +143,13 @@ func (n *fakeNode) connect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	n.conns = append(n.conns, conn)
-	_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"op":"ready","resumed":false,"sessionId":"%s-%d"}`, n.name, n.session))
+	n.session++
+	session := fmt.Sprintf("%s-%d", n.name, n.session)
+	if n.conns == nil {
+		n.conns = map[string]*websocket.Conn{}
+	}
+	n.conns[session] = conn
+	_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"op":"ready","resumed":false,"sessionId":%q}`, session))
 }
 
 // down loses everything, like a restart does.
@@ -276,6 +304,83 @@ func TestMoveToAnotherNode(t *testing.T) {
 	// And is there when the second one goes.
 	second.down()
 	expectMoved(t, first)
+}
+
+// playOn tells the node about the player the bot has there, with a longer queue than the bot last copied.
+func playOn(n *fakeNode) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.players["1"] = map[string]any{"guildId": "1", "track": map[string]any{"encoded": "song"}}
+	n.queues["1"] = []lavaqueue.QueueTrack{{Encoded: "a"}, {Encoded: "b"}}
+}
+
+// TestMovePlayersOff moves the players of a node that still works.
+func TestMovePlayersOff(t *testing.T) {
+	first, second := newFakeNode(t, "first"), newFakeNode(t, "second")
+	b, voice := failoverBot(t, time.Minute, first, second)
+	playOn(first)
+	b.queues.set(1, lavaqueue.Queue{Tracks: []lavalink.Track{{Encoded: "old"}}})
+	second.onVoice = func() {
+		if player, _, _ := first.state(); player != nil {
+			t.Error("both nodes have the voice connection")
+		}
+	}
+	old := b.Lavalink.Node("first")
+
+	moved, total, err := b.MoveNodePlayers(old, nil)
+	if err != nil || moved != 1 || total != 1 {
+		t.Fatalf("moved %d of %d, err = %v", moved, total, err)
+	}
+	expectMoved(t, second)
+	// What the first node says about the player that ended there doesn't count for the moved one.
+	time.Sleep(50 * time.Millisecond)
+	player := b.Lavalink.ExistingPlayer(1)
+	if player.Node != b.Lavalink.Node("second") || player.Track == nil || player.Voice.SessionID != "s" || b.Waiting(1) {
+		t.Errorf("player = %+v", player)
+	}
+	eventually(t, "the first node is back", func() bool {
+		node := b.Lavalink.Node("first")
+		return node != nil && node != old && b.failover.usable(node)
+	})
+	if player, _, _ := first.state(); player != nil {
+		t.Errorf("the first node has %v", player)
+	}
+	voice.mu.Lock()
+	defer voice.mu.Unlock()
+	if voice.left != 0 {
+		t.Error("left the voice channel")
+	}
+}
+
+// TestMovePlayersOffFails has the old node take the player back.
+func TestMovePlayersOffFails(t *testing.T) {
+	first, second := newFakeNode(t, "first"), newFakeNode(t, "second")
+	b, _ := failoverBot(t, time.Minute, first, second)
+	playOn(first)
+	second.broken = true
+	moved, total, err := b.MoveNodePlayers(b.Lavalink.Node("first"), b.Lavalink.Node("second"))
+	if err != nil || moved != 0 || total != 1 {
+		t.Fatalf("moved %d of %d, err = %v", moved, total, err)
+	}
+	expectMoved(t, first)
+	eventually(t, "the player isn't waiting", func() bool { return !b.Waiting(1) })
+}
+
+func TestMovePlayersOffWithoutATarget(t *testing.T) {
+	first, second := newFakeNode(t, "first"), newFakeNode(t, "second")
+	b, _ := failoverBot(t, time.Minute, first, second)
+	playOn(first)
+	from, to := b.Lavalink.Node("first"), b.Lavalink.Node("second")
+	second.down()
+	eventually(t, "the second node is gone", func() bool { return !b.failover.usable(to) })
+	for _, target := range []*disgolink.Node{nil, from, to} {
+		if _, _, err := b.MoveNodePlayers(from, target); err == nil {
+			t.Error("moved without another node")
+		}
+	}
+	if player := b.Lavalink.ExistingPlayer(1); player.Node != from || !b.failover.usable(from) || b.Waiting(1) {
+		t.Errorf("player = %+v", player)
+	}
 }
 
 func TestWaitForANode(t *testing.T) {

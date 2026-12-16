@@ -58,6 +58,9 @@ func (b *Bot) startPlayerRemote() error {
 	if _, err := botwire.Handle(nc, botwire.SubjectStats, b.onStatsRequest); err != nil {
 		return err
 	}
+	if _, err := botwire.Handle(nc, botwire.SubjectNodeMove, b.onNodeMove); err != nil {
+		return err
+	}
 	handled := []int{botwire.AllShards}
 	if set := b.Config.Bot.Shards; !set.All() {
 		handled = set.IDs()
@@ -105,6 +108,35 @@ func (b *Bot) onStatsRequest(ctx context.Context, request botwire.StatsRequest) 
 			}
 		}
 		response.Guilds = append(response.Guilds, entry)
+	}
+	return response
+}
+
+// onNodeMove moves the bot's players off a Lavalink node, for the dev page.
+func (b *Bot) onNodeMove(ctx context.Context, request botwire.NodeMoveRequest) botwire.NodeMoveResponse {
+	response := botwire.NodeMoveResponse{Shards: b.Config.Bot.Shards.IDs(), ShardCount: b.Config.Bot.ShardCount}
+	var from, to *disgolink.Node
+	for node := range b.Lavalink.Nodes() {
+		switch node.Config.Address {
+		case request.From:
+			from = node
+		case request.To:
+			to = node
+		}
+	}
+	if from == nil {
+		// Another bot's node, so there is nothing to move here.
+		return response
+	}
+	if request.To != "" && to == nil {
+		response.Error = playerError(botwire.ErrorNotFound, "KittyBot isn't connected to %s", request.To)
+		return response
+	}
+	moved, players, err := b.MoveNodePlayers(from, to)
+	response.Moved, response.Players = moved, players
+	if err != nil && !errors.As(err, &response.Error) {
+		slog.ErrorContext(ctx, "failed to move players off a node", slog.String("node", from.Config.Name), tint.Err(err))
+		response.Error = playerError(botwire.ErrorFailed, "Failed to move the players")
 	}
 	return response
 }
@@ -277,6 +309,8 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 		Queue:      []botwire.Track{},
 		History:    []botwire.Track{},
 	}
+	// The bot can be in a channel without a player, and the user has to be in it then too.
+	snapshot.VoiceChannelID = b.voiceChannel(guildID, b.Discord.ApplicationID)
 	player := b.Lavalink.ExistingPlayer(guildID)
 	snapshot.DJ = b.djSnapshot(ctx, guildID, player != nil && player.Node != nil)
 	if player == nil || player.Node == nil {
@@ -292,9 +326,6 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	if next > 0 && !player.Paused {
 		// Whoever watches counts on at the old speed until they hear of the new one.
 		time.AfterFunc(time.Duration(next)*time.Millisecond, func() { b.PlayerChanged(guildID) })
-	}
-	if voiceState, ok := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID); ok {
-		snapshot.VoiceChannelID = voiceState.ChannelID
 	}
 	if player.Track != nil {
 		// The website saves the playing and queued songs to playlists, which needs them encoded.

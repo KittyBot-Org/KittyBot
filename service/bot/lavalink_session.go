@@ -66,14 +66,14 @@ func (b *Bot) onLavalinkReady(e *disgolink.ReadyEvent) {
 		b.restoreLavalinkPlayers(ctx, node, logger)
 	} else if players := b.playersOn(node); len(players) > 0 {
 		// The current song continues where it was, with the copy of its queue.
-		b.movePlayers(node, players)
+		b.movePlayers(node, players, false)
 	}
 	b.failover.setUsable(node, true)
 	for _, player := range b.playersOn(node) {
 		b.copyQueueSoon(player.GuildID)
 	}
 	if waiting := b.waitingPlayers(); len(waiting) > 0 {
-		b.movePlayers(node, waiting)
+		b.movePlayers(node, waiting, false)
 	}
 }
 
