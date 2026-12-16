@@ -40,11 +40,11 @@ const accessLabels: Record<string, string> = { admin: "Admin", moderator: "Moder
     </div>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="errorMessage(error)" :actions="[{ label: 'Try again', onClick: () => refresh() }]" />
-    <div v-else-if="status === 'pending' && !guilds" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div v-else-if="status === 'pending' && !guilds" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <USkeleton v-for="i in 6" :key="i" class="h-20" />
     </div>
     <template v-else>
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <template v-for="guild in filtered" :key="guild.id">
           <NuxtLink v-if="guild.joined" :to="`/guilds/${guild.id}`" class="flex items-center gap-3 rounded-lg border border-default bg-elevated/40 p-4 transition hover:border-primary hover:bg-elevated">
             <GuildIcon :name="guild.name" :icon-url="guild.icon_url" />

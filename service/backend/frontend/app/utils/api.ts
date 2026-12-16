@@ -1,22 +1,29 @@
-import { FetchError } from "ofetch";
+// FailedRequest is what $fetch and useFetch have in common when a request fails. They use different error classes.
+interface FailedRequest {
+  data?: unknown;
+  statusCode?: number;
+}
+
+function failedRequest(error: unknown): FailedRequest | undefined {
+  return error instanceof Error ? (error as FailedRequest) : undefined;
+}
 
 // errorMessage is the message the backend sent with a failed request, or a generic one.
 export function errorMessage(error: unknown): string {
-  if (error instanceof FetchError) {
-    const data = error.data as { error?: string } | undefined;
-    if (data?.error) {
-      return data.error;
-    }
-    if (error.statusCode === 502 || error.statusCode === 503 || error.statusCode === 504) {
-      return "KittyBot's website can't be reached right now, please try again later";
-    }
+  const failed = failedRequest(error);
+  const message = (failed?.data as { error?: unknown } | undefined)?.error;
+  if (typeof message === "string" && message) {
+    return message;
+  }
+  if (failed?.statusCode === 502 || failed?.statusCode === 503 || failed?.statusCode === 504) {
+    return "KittyBot's website can't be reached right now, please try again later";
   }
   return "Something went wrong, please try again";
 }
 
 // errorStatus is the HTTP status of a failed request, 0 when it never got an answer.
 export function errorStatus(error: unknown): number {
-  return error instanceof FetchError ? (error.statusCode ?? 0) : 0;
+  return failedRequest(error)?.statusCode ?? 0;
 }
 
 // loginURL starts a Discord login that comes back to path.

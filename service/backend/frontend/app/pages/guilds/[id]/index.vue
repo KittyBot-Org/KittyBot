@@ -86,7 +86,7 @@ function formatDay(value: string): string {
     </div>
     <UAlert v-else-if="overview && isModerator" color="success" variant="subtle" icon="i-lucide-circle-check" title="All good" description="Nothing needs a look right now." />
 
-    <div class="grid gap-3 md:grid-cols-2">
+    <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
       <UCard>
         <template #header><h2 class="flex items-center gap-2 font-semibold"><UIcon name="i-lucide-disc-3" class="size-5 text-primary" />Music</h2></template>
         <div v-if="player?.track" class="flex items-center gap-3">

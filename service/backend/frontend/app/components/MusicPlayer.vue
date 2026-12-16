@@ -514,7 +514,7 @@ async function removeLiked(id: number) {
                 <div v-if="!library" class="space-y-2">
                   <USkeleton v-for="i in 4" :key="i" class="h-12 w-full" />
                 </div>
-                <div v-else class="grid gap-6 lg:grid-cols-2">
+                <div v-else class="grid grid-cols-1 gap-6 lg:grid-cols-2">
                   <div>
                     <div class="mb-2 flex items-center justify-between gap-2">
                       <h3 class="font-medium">Playlists</h3>
