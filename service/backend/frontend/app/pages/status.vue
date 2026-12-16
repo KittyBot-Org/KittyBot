@@ -118,21 +118,7 @@ const overall = computed(() => {
 
       <ShardMatrix v-if="data && !error" :shards="data.shards" />
 
-      <UCard v-if="data?.nodes.length && !error">
-        <template #header><h2 class="font-semibold">Nodes</h2></template>
-        <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <li v-for="(node, index) in data.nodes" :key="index" class="flex items-center gap-3 rounded-lg border border-default p-3">
-            <span class="size-2.5 shrink-0 rounded-full" :class="node.online ? 'bg-success' : 'bg-error'" />
-            <div class="min-w-0">
-              <p class="truncate font-medium">{{ node.name }}</p>
-              <p class="text-sm text-muted tabular-nums">
-                <template v-if="node.online">{{ node.ping ? `${node.ping}ms` : "No answer" }} · {{ node.players }} {{ node.players === 1 ? "player" : "players" }}</template>
-                <template v-else>Offline</template>
-              </p>
-            </div>
-          </li>
-        </ul>
-      </UCard>
+      <NodeMatrix v-if="data?.nodes.length && !error" :nodes="data.nodes" />
     </template>
   </UContainer>
 </template>
