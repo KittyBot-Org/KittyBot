@@ -37,6 +37,17 @@ func (q *Queries) ClearLikedTracks(ctx context.Context, userID int64) error {
 	return err
 }
 
+const clearTimeoutOff = `-- name: ClearTimeoutOff :exec
+DELETE
+FROM timeout_off
+WHERE guild_id = $1
+`
+
+func (q *Queries) ClearTimeoutOff(ctx context.Context, guildID int64) error {
+	_, err := q.db.Exec(ctx, clearTimeoutOff, guildID)
+	return err
+}
+
 const createPlaylist = `-- name: CreatePlaylist :one
 INSERT INTO playlists (name, user_id)
 VALUES ($1, $2)
@@ -431,6 +442,31 @@ func (q *Queries) ListPlaylistTracks(ctx context.Context, playlistID int64) ([]P
 	return items, nil
 }
 
+const listTimeoutOff = `-- name: ListTimeoutOff :many
+SELECT guild_id
+FROM timeout_off
+`
+
+func (q *Queries) ListTimeoutOff(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listTimeoutOff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var guild_id int64
+		if err := rows.Scan(&guild_id); err != nil {
+			return nil, err
+		}
+		items = append(items, guild_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeLikedTrack = `-- name: RemoveLikedTrack :exec
 DELETE
 FROM liked_tracks
@@ -772,6 +808,17 @@ type SetPlaylistTrackPositionParams struct {
 
 func (q *Queries) SetPlaylistTrackPosition(ctx context.Context, arg SetPlaylistTrackPositionParams) error {
 	_, err := q.db.Exec(ctx, setPlaylistTrackPosition, arg.ID, arg.PlaylistID, arg.Position)
+	return err
+}
+
+const setTimeoutOff = `-- name: SetTimeoutOff :exec
+INSERT INTO timeout_off (guild_id)
+VALUES ($1)
+ON CONFLICT (guild_id) DO NOTHING
+`
+
+func (q *Queries) SetTimeoutOff(ctx context.Context, guildID int64) error {
+	_, err := q.db.Exec(ctx, setTimeoutOff, guildID)
 	return err
 }
 

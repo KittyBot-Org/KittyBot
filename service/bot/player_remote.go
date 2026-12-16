@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -137,7 +139,7 @@ func (b *Bot) nodeStatuses(ctx context.Context, request botwire.StatsRequest) []
 			asked := time.Now()
 			var err error
 			if request.Details {
-				status.Info, err = node.Rest.Info(ctx)
+				status.Info, err = rawNodeInfo(ctx, node)
 			} else {
 				_, err = node.Rest.Version(ctx)
 			}
@@ -150,6 +152,33 @@ func (b *Bot) nodeStatuses(ctx context.Context, request botwire.StatsRequest) []
 	}
 	wg.Wait()
 	return statuses
+}
+
+// maxNodeInfo caps how much a node may tell about itself.
+const maxNodeInfo = 1 << 20
+
+// rawNodeInfo gets everything the node says about itself, also what disgolink doesn't know.
+func rawNodeInfo(ctx context.Context, node *disgolink.Node) (json.RawMessage, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, string(disgolink.EndpointInfo), nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := node.Rest.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected status %s", response.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxNodeInfo))
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(body) {
+		return nil, errors.New("the answer isn't JSON")
+	}
+	return body, nil
 }
 
 func (b *Bot) onPlayerWatch(msg *nats.Msg) {
@@ -717,6 +746,15 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 			return "", err
 		}
 		return "Cleared the history", nil
+
+	case botwire.ActionTimeout:
+		if err = b.SetTimeout(ctx, guildID, command.Enabled); err != nil {
+			return "", err
+		}
+		if command.Enabled {
+			return "Turned the timeout on", nil
+		}
+		return "Turned the timeout off until the music is stopped", nil
 
 	case botwire.ActionFilters:
 		if command.Filters == nil {

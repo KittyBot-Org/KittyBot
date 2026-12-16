@@ -589,6 +589,11 @@ func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command
 		p.Description = "resume the music"
 	case botwire.ActionStop:
 		p.Description = "stop the music"
+	case botwire.ActionTimeout:
+		p.Description = "keep the music playing when everyone leaves"
+		if command.Enabled {
+			p.Description = "stop the music when everyone leaves"
+		}
 	case botwire.ActionNext:
 		p.Description = "skip " + playing
 		if player.Track != nil {

@@ -3,6 +3,7 @@
 package botwire
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"time"
@@ -150,8 +151,8 @@ type NodeStatus struct {
 	Stats   lavalink.Stats `json:"stats"`
 	// Ping is how long the node took to answer in milliseconds, 0 when it didn't or nobody asked.
 	Ping int64 `json:"ping,omitempty"`
-	// Info is only there when asked for, and when the node answered.
-	Info *lavalink.Info `json:"info,omitempty"`
+	// Info is what the node answers on /v4/info, as it is. It is only there when asked for, and when the node answered.
+	Info json.RawMessage `json:"info,omitempty"`
 }
 
 // key tells the nodes apart. The bots can have different names for the same node.
@@ -341,6 +342,8 @@ const (
 	ActionFilters PlayerAction = "filters"
 	// ActionDJMode turns the guild's DJ mode on or off, as Enabled says. Only DJs may.
 	ActionDJMode PlayerAction = "dj_mode"
+	// ActionTimeout turns pausing and leaving once everyone left on or off, as Enabled says, until the player ends.
+	ActionTimeout PlayerAction = "timeout"
 )
 
 // PlayerCommand changes a guild's player on behalf of UserID, with the same checks as the slash commands.

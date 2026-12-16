@@ -188,6 +188,17 @@ var playerCommand = discord.SlashCommandCreate{
 			},
 		},
 		discord.ApplicationCommandOptionSubCommand{
+			Name:        "timeout",
+			Description: "Turns pausing and leaving when everyone left on or off, until the music is stopped",
+			Options: []discord.ApplicationCommandOption{
+				discord.ApplicationCommandOptionBool{
+					Name:        "enabled",
+					Description: "Whether to pause when everyone left, and leave after 5 minutes",
+					Required:    true,
+				},
+			},
+		},
+		discord.ApplicationCommandOptionSubCommand{
 			Name:        "muted",
 			Description: "Shows who DJs muted, so they can't ask for anything, and lets DJs unmute them",
 		},
@@ -334,7 +345,11 @@ func (c *commands) OnPlayerStatus(_ discord.SlashCommandInteractionData, e *hand
 	case lavaqueue.QueueTypeRepeatQueue:
 		loop = " · " + ui.Icon(ui.IconRepeat) + " Repeating the queue"
 	}
-	content += fmt.Sprintf("\n-# "+ui.Icon(ui.IconVolume)+" %d%% · %d songs in queue%s", player.Volume, len(queue.Tracks), loop)
+	timeout := ""
+	if c.TimeoutOff(*e.GuildID()) {
+		timeout = " · Timeout off"
+	}
+	content += fmt.Sprintf("\n-# "+ui.Icon(ui.IconVolume)+" %d%% · %d songs in queue%s%s", player.Volume, len(queue.Tracks), loop, timeout)
 
 	view.Content = content
 	return e.CreateMessage(ui.CreatePlayer(view))
@@ -368,6 +383,18 @@ func (c *commands) OnPlayerStop(_ discord.SlashCommandInteractionData, e *handle
 	}
 
 	return e.CreateMessage(ui.Create(ui.Icon(ui.IconStop) + " Stopped the player."))
+}
+
+// OnPlayerTimeout turns on or off that the bot pauses and leaves once everyone else left, until the player ends.
+func (c *commands) OnPlayerTimeout(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	enabled := data.Bool("enabled")
+	if err := c.SetTimeout(e.Ctx, *e.GuildID(), enabled); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to change the timeout", err))
+	}
+	if enabled {
+		return e.CreateMessage(ui.Create("Turned the timeout on. When everyone leaves, I pause the music and leave after 5 minutes."))
+	}
+	return e.CreateMessage(ui.Create("Turned the timeout off. The music keeps playing when everyone leaves, until someone stops it."))
 }
 
 // skippedLast answers skipping a song with nothing queued after it.

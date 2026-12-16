@@ -148,6 +148,8 @@ type Bot struct {
 	// alone pauses the music while the bot is alone in a voice channel and leaves after a while.
 	alone           aloneWatcher
 	aloneLeaveAfter time.Duration
+	// timeoutOff are the guilds whose player goes on when everyone leaves, see TimeoutOff.
+	timeoutOff sync.Map
 
 	// commands are the application commands the bot registers, which the website counts.
 	commands []discord.ApplicationCommandCreate
@@ -172,6 +174,7 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 	}
 
 	b.Started = time.Now()
+	b.loadTimeouts(b.ctx)
 	b.ConnectLavalinkNodes()
 	if err := b.startPlayerRemote(); err != nil {
 		return fmt.Errorf("failed to listen for player requests: %w", err)

@@ -239,6 +239,7 @@ func (b *Bot) forgetPlayer(guildID snowflake.ID) {
 	b.playheads.drop(guildID)
 	b.queues.drop(guildID)
 	b.channels.Delete(guildID)
+	b.resetTimeout(guildID)
 }
 
 // DestroyPlayer stops the guild's player. It also works for one whose node is offline.

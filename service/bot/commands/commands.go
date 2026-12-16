@@ -70,6 +70,7 @@ func New(b *bot.Bot) handler.Router {
 			r.SlashCommand("/seek", cmds.OnPlayerSeek)
 			r.SlashCommand("/forward", cmds.OnPlayerForward)
 			r.SlashCommand("/rewind", cmds.OnPlayerRewind)
+			r.SlashCommand("/timeout", cmds.OnPlayerTimeout)
 
 			// The buttons of the now playing message.
 			r.Component("/previous", cmds.OnPlayerPreviousButton)

@@ -55,7 +55,13 @@ const lists = computed(() => {
           <p class="truncate font-semibold">{{ node.name }} <span v-if="node.info" class="font-mono text-sm font-normal text-muted">{{ node.info.version.semver }}</span></p>
           <p class="truncate text-sm text-muted">{{ node.address }}</p>
         </div>
-        <UBadge :color="node.online ? 'success' : 'error'" variant="subtle" :label="node.online ? 'Online' : 'Offline'" />
+        <div class="flex shrink-0 items-center gap-2">
+          <UModal v-if="node.info" :title="node.name" description="What the node answers on /v4/info" :ui="{ content: 'max-w-3xl' }">
+            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-braces" label="JSON" />
+            <template #body><JsonView :value="node.info" /></template>
+          </UModal>
+          <UBadge :color="node.online ? 'success' : 'error'" variant="subtle" :label="node.online ? 'Online' : 'Offline'" />
+        </div>
       </div>
     </template>
     <p v-if="!node.online" class="text-sm text-muted">KittyBot isn't connected to this node.</p>

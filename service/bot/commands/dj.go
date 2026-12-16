@@ -44,6 +44,7 @@ var proposableCommands = []string{
 	"/player/seek",
 	"/player/forward",
 	"/player/rewind",
+	"/player/timeout",
 	"/queue/clear",
 	"/queue/remove",
 	"/queue/shuffle",
@@ -109,6 +110,9 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			}
 			command.Action = botwire.ActionSeek
 			command.Position = max(c.SongPosition(player)+seconds, 0).Milliseconds()
+		case "/player/timeout":
+			command.Action = botwire.ActionTimeout
+			command.Enabled = data.Bool("enabled")
 		case "/queue/clear":
 			command.Action = botwire.ActionQueueClear
 		case "/queue/remove":

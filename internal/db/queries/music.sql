@@ -214,3 +214,17 @@ WHERE playlist_guilds.guild_id = sqlc.arg(guild_id)
   AND playlists.user_id != sqlc.arg(user_id)
 ORDER BY sqlc.arg(query)::text <<<-> playlists.name
 LIMIT sqlc.arg(result_limit);
+
+-- name: ListTimeoutOff :many
+SELECT guild_id
+FROM timeout_off;
+
+-- name: SetTimeoutOff :exec
+INSERT INTO timeout_off (guild_id)
+VALUES ($1)
+ON CONFLICT (guild_id) DO NOTHING;
+
+-- name: ClearTimeoutOff :exec
+DELETE
+FROM timeout_off
+WHERE guild_id = $1;

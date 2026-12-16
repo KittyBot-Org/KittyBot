@@ -18,7 +18,8 @@ import (
 const aloneLeaveAfter = 5 * time.Minute
 
 // aloneWatcher pauses the music while the bot is left alone in its voice channel, and leaves the channel when nobody
-// comes back for a while. Live streams keep playing, since pausing them would skip what happens meanwhile.
+// comes back for a while. Live streams keep playing, since pausing them would skip what happens meanwhile. It leaves
+// players with their timeout off alone, see TimeoutOff.
 type aloneWatcher struct {
 	mu sync.Mutex
 	// guilds are the guilds where the bot is alone right now.
@@ -47,6 +48,7 @@ func (b *Bot) checkAloneEverywhere() {
 	}
 	// The players come back from Lavalink at the same time.
 	time.Sleep(2 * b.recoveryDelay)
+	b.dropOldTimeouts()
 	for _, state := range caches.UserVoiceStates(b.Discord.ApplicationID) {
 		if state.ChannelID != nil && b.handles(state.GuildID) {
 			b.watchAlone(state.GuildID, true)
@@ -58,7 +60,7 @@ func (b *Bot) checkAloneEverywhere() {
 // then was most likely paused because the bot was alone already, so it goes on when someone comes back.
 func (b *Bot) watchAlone(guildID snowflake.ID, started bool) {
 	botState, inVoice := b.Discord.Caches.VoiceState(guildID, b.Discord.ApplicationID)
-	alone := inVoice && botState.ChannelID != nil && b.isAlone(guildID, *botState.ChannelID)
+	alone := !b.TimeoutOff(guildID) && inVoice && botState.ChannelID != nil && b.isAlone(guildID, *botState.ChannelID)
 
 	w := &b.alone
 	w.mu.Lock()
