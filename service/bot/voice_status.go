@@ -103,7 +103,7 @@ func songStatus(track *lavalink.Track, paused bool, waiting bool) string {
 	if track == nil {
 		return ""
 	}
-	icon := ui.Icon(ui.IconPlay)
+	icon := ui.Icon(ui.IconMusic)
 	switch {
 	case waiting:
 		icon = statusWaiting

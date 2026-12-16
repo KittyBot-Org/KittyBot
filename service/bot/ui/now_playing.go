@@ -41,7 +41,7 @@ func (n NowPlaying) String() string {
 	var lavasrcInfo lavasrc.TrackInfo
 	_ = n.Track.PluginInfo.Unmarshal(&lavasrcInfo)
 
-	label := Icon(IconPlay) + " Now playing"
+	label := Icon(IconMusic) + " Now playing"
 	if n.Paused {
 		label = Icon(IconPause) + " Paused"
 	}

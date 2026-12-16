@@ -19,7 +19,7 @@ import (
 )
 
 func TestSongStatus(t *testing.T) {
-	playing, paused := ui.Icon(ui.IconPlay), ui.Icon(ui.IconPause)
+	playing, paused := ui.Icon(ui.IconMusic), ui.Icon(ui.IconPause)
 	song := &lavalink.Track{Info: lavalink.TrackInfo{Title: "One More Time", Author: "Daft Punk"}}
 	video := &lavalink.Track{Info: lavalink.TrackInfo{Title: "Daft Punk - One More Time", Author: "Daft Punk"}}
 	tests := []struct {
@@ -83,7 +83,7 @@ func TestVoiceStatus(t *testing.T) {
 		b.voiceStatuses.mu.Lock()
 		defer b.voiceStatuses.mu.Unlock()
 		shown := b.voiceStatuses.get(10)
-		shown.channel, shown.text = 20, ui.Icon(ui.IconPlay)+" Song"
+		shown.channel, shown.text = 20, ui.Icon(ui.IconMusic)+" Song"
 	}
 
 	show()
@@ -117,7 +117,7 @@ func TestVoiceStatus(t *testing.T) {
 	enabled = false
 	b.syncVoiceStatus(10, shown, true)
 	const put = "PUT /channels/20/voice-status "
-	if want := []string{put + ui.Icon(ui.IconPlay) + " Song", put + ui.Icon(ui.IconPause) + " Song", put}; !slices.Equal(sent, want) {
+	if want := []string{put + ui.Icon(ui.IconMusic) + " Song", put + ui.Icon(ui.IconPause) + " Song", put}; !slices.Equal(sent, want) {
 		t.Errorf("sent %q, want %q", sent, want)
 	}
 

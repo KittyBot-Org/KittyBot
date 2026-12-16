@@ -24,6 +24,7 @@ const (
 
 	IconPrevious  = "kb_i_previous"
 	IconPlay      = "kb_i_play"
+	IconMusic     = "kb_i_music"
 	IconPause     = "kb_i_pause"
 	IconStop      = "kb_i_stop"
 	IconAdd       = "kb_i_add"
