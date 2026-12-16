@@ -3,11 +3,36 @@ package commands
 import (
 	"fmt"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgolink/v4/lavalink"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
+
+// createPlayer builds a player message with a link to the guild's web player.
+func (c *commands) createPlayer(guildID snowflake.ID, player ui.Player) discord.MessageCreate {
+	player.WebPlayer = c.WebPlayerURL(guildID)
+	return ui.CreatePlayer(player)
+}
+
+// updatePlayer replaces a message with a player message with a link to the guild's web player.
+func (c *commands) updatePlayer(guildID snowflake.ID, player ui.Player) discord.MessageUpdate {
+	player.WebPlayer = c.WebPlayerURL(guildID)
+	return ui.UpdatePlayer(player)
+}
+
+// withWebPlayer adds a link to the guild's web player to a list's buttons.
+func (c *commands) withWebPlayer(guildID *snowflake.ID, list ui.List) ui.List {
+	if guildID == nil {
+		return list
+	}
+	if url := c.WebPlayerURL(*guildID); url != "" {
+		list.Buttons = append(list.Buttons, ui.WebPlayerButton(url))
+	}
+	return list
+}
 
 // playing builds the player message for a track that just started playing.
 func playing(track lavalink.Track) ui.Player {

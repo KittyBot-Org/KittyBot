@@ -62,7 +62,7 @@ func (c *commands) queueList(ctx context.Context, guildID snowflake.ID, page int
 			WithEmoji(ui.Emoji(ui.IconClear)).
 			WithDisabled(len(queue.Tracks) == 0),
 	}
-	return list, nil
+	return c.withWebPlayer(&guildID, list), nil
 }
 
 // updateQueueList redraws the queue menu the click came from.
@@ -194,7 +194,7 @@ func (c *commands) historyList(ctx context.Context, guildID snowflake.ID, page i
 			discord.NewSecondaryButton("Clear history", fmt.Sprintf("/queue/history-clear/%d", page)).WithEmoji(ui.Emoji(ui.IconClear)),
 		}
 	}
-	return list, nil
+	return c.withWebPlayer(&guildID, list), nil
 }
 
 func (c *commands) updateHistoryList(e *handler.ComponentEvent, notice string) error {

@@ -14,6 +14,8 @@ type Player struct {
 	Paused bool
 	// Like adds a button to add the playing track to the liked songs.
 	Like bool
+	// WebPlayer is the link to the server's player on the website, which gets a button when set.
+	WebPlayer string
 }
 
 func (p Player) components() []discord.LayoutComponent {
@@ -38,13 +40,17 @@ func (p Player) components() []discord.LayoutComponent {
 		buttons = append(buttons, discord.NewSecondaryButton("", "/liked-songs/add").WithEmoji(Emoji(IconLike)))
 	}
 
-	return []discord.LayoutComponent{
-		Container(PrimaryColor,
-			body,
-			discord.NewSmallSeparator(),
-			discord.NewActionRow(buttons...),
-		),
+	components := []discord.ContainerSubComponent{body, discord.NewSmallSeparator(), discord.NewActionRow(buttons...)}
+	// A row takes five buttons, which the controls can fill, so the link has its own.
+	if p.WebPlayer != "" {
+		components = append(components, discord.NewActionRow(WebPlayerButton(p.WebPlayer)))
 	}
+	return []discord.LayoutComponent{Container(PrimaryColor, components...)}
+}
+
+// WebPlayerButton opens the server's player on the website.
+func WebPlayerButton(url string) discord.ButtonComponent {
+	return discord.NewLinkButton("Web player", url)
 }
 
 // CreatePlayer builds a player message. Mentions in it, like the requester, don't ping anyone.

@@ -213,18 +213,18 @@ func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
 		}
 
 		proposal, created, err := c.Propose(e.Ctx, command, bot.Ask{Token: e.Token()})
-		return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalReply(proposal, created, err))
+		return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalReply(proposal, created, err, c.WebPlayerURL(*e.GuildID())))
 	}
 }
 
 // proposalReply is the reply to an interaction that proposed something: the question to the DJs itself, or, for the
 // user alone, that they were asked already.
-func proposalReply(proposal botwire.Proposal, created bool, err error) discord.MessageCreate {
+func proposalReply(proposal botwire.Proposal, created bool, err error, webPlayer string) discord.MessageCreate {
 	if err != nil {
 		return proposalError(err)
 	}
 	if created {
-		return bot.ProposalMessage(proposal)
+		return bot.ProposalMessage(proposal, webPlayer)
 	}
 	message := ui.Create(ui.Icon(ui.IconBell) + " Someone asked a DJ to " + proposal.Description + " already.")
 	message.Flags = message.Flags.Add(discord.MessageFlagEphemeral)
@@ -241,7 +241,7 @@ func (c *commands) mayControl(ctx context.Context, guildID snowflake.ID, member 
 // themselves. It returns the reply to the interaction. source describes where the tracks came from.
 func (c *commands) proposeTracks(ctx context.Context, interaction discord.Interaction, tracks []lavalink.Track, source string) discord.MessageCreate {
 	proposal, created, err := c.ProposeTracks(ctx, *interaction.GuildID(), interaction.User().ID, bot.Ask{Token: interaction.Token()}, tracks, source)
-	return proposalReply(proposal, created, err)
+	return proposalReply(proposal, created, err, c.WebPlayerURL(*interaction.GuildID()))
 }
 
 // replyDeferred shows a reply in place of a deferred one. The deferred one can't turn ephemeral, so an ephemeral reply

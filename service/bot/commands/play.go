@@ -82,7 +82,7 @@ func (c *commands) handleTracks(e *handler.CommandEvent, channelID snowflake.ID,
 		return err
 	}
 
-	_, err = e.UpdateInteractionResponse(ui.UpdatePlayer(queued(track, tracks, source)))
+	_, err = e.UpdateInteractionResponse(c.updatePlayer(*e.GuildID(), queued(track, tracks, source)))
 	return err
 }
 

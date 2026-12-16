@@ -25,7 +25,7 @@ func (c *commands) OnPlaylistsList(_ discord.SlashCommandInteractionData, e *han
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get playlists", err))
 	}
-	return e.CreateMessage(ui.CreateList(list))
+	return e.CreateMessage(ui.CreateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
 func (c *commands) playlistsList(ctx context.Context, userID snowflake.ID, page int, notice string) (ui.List, error) {
@@ -56,7 +56,7 @@ func (c *commands) OnPlaylistsPage(e *handler.ComponentEvent) error {
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get playlists", err))
 	}
-	return e.UpdateMessage(ui.UpdateList(list))
+	return e.UpdateMessage(ui.UpdateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
 func (c *commands) OnPlaylistShow(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -64,7 +64,7 @@ func (c *commands) OnPlaylistShow(data discord.SlashCommandInteractionData, e *h
 	if err != nil {
 		return e.CreateMessage(libraryError(err, "Failed to get playlist"))
 	}
-	return e.CreateMessage(ui.CreateList(list))
+	return e.CreateMessage(ui.CreateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
 func (c *commands) OnPlaylistOpen(e *handler.ComponentEvent) error {
@@ -81,7 +81,7 @@ func (c *commands) updatePlaylistView(e *handler.ComponentEvent, playlistID int6
 	if err != nil {
 		return e.CreateMessage(libraryError(err, "Failed to get playlist"))
 	}
-	return e.UpdateMessage(ui.UpdateList(list))
+	return e.UpdateMessage(ui.UpdateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
 // errNotYours is returned for a playlist of someone else, which only its owner can open.
@@ -189,7 +189,7 @@ func (c *commands) OnPlaylistDeleteYes(e *handler.ComponentEvent) error {
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get playlists", err))
 	}
-	return e.UpdateMessage(ui.UpdateList(list))
+	return e.UpdateMessage(ui.UpdateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
 func (c *commands) OnLikedSongsShow(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -197,7 +197,7 @@ func (c *commands) OnLikedSongsShow(_ discord.SlashCommandInteractionData, e *ha
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get liked songs", err))
 	}
-	return e.CreateMessage(ui.CreateList(list))
+	return e.CreateMessage(ui.CreateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
 func (c *commands) likedList(ctx context.Context, userID snowflake.ID, page int, notice string) (ui.List, error) {
@@ -241,7 +241,7 @@ func (c *commands) updateLikedList(e *handler.ComponentEvent, notice string) err
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get liked songs", err))
 	}
-	return e.UpdateMessage(ui.UpdateList(list))
+	return e.UpdateMessage(ui.UpdateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
 func (c *commands) OnLikedSongsPage(e *handler.ComponentEvent) error {
@@ -339,7 +339,7 @@ func (c *commands) playFromMenu(e *handler.ComponentEvent, tracks []lavalink.Tra
 		_, err = e.UpdateInteractionResponse(ui.UpdateErr("An error occurred playing the song", err))
 		return err
 	}
-	_, err = e.UpdateInteractionResponse(ui.UpdatePlayer(queued(track, tracks, source)))
+	_, err = e.UpdateInteractionResponse(c.updatePlayer(*e.GuildID(), queued(track, tracks, source)))
 	return err
 }
 

@@ -25,7 +25,7 @@ func TestProposalReply(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			message := proposalReply(proposal, tt.created, tt.err)
+			message := proposalReply(proposal, tt.created, tt.err, "https://example.com/player/1")
 			if public := !message.Flags.Has(discord.MessageFlagEphemeral); public != tt.asks {
 				t.Errorf("public = %t, want %t", public, tt.asks)
 			}
@@ -49,7 +49,7 @@ func TestProposalReply(t *testing.T) {
 }
 
 func TestWithNote(t *testing.T) {
-	asked := bot.ProposalMessage(botwire.Proposal{ID: "abc", UserID: 2, Description: "skip the song"}).Components
+	asked := bot.ProposalMessage(botwire.Proposal{ID: "abc", UserID: 2, Description: "skip the song"}, "https://example.com/player/1").Components
 	noted := withNote(asked, "Unmuted")
 	if len(noted) != 1 {
 		t.Fatalf("components = %#v", noted)

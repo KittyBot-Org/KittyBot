@@ -41,12 +41,12 @@ func (c *commands) seekBy(e *handler.CommandEvent, delta lavalink.Duration) erro
 			}
 			return e.CreateMessage(ui.Create(ui.Icon(ui.IconNext) + " Skipped to the end of the song."))
 		}
-		return e.CreateMessage(ui.CreatePlayer(playing(*track)))
+		return e.CreateMessage(c.createPlayer(*e.GuildID(), playing(*track)))
 	}
 	if err := c.Seek(e.Ctx, player, newPos); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to seek", err))
 	}
-	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconSeek)+" Seeked to %s.", ui.FormatDuration(newPos)), Paused: player.Paused}))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconSeek)+" Seeked to %s.", ui.FormatDuration(newPos)), Paused: player.Paused}))
 }
 
 func (c *commands) OnFilterEqualizer(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -172,5 +172,5 @@ func (c *commands) applyFilters(e *handler.CommandEvent, filters lavalink.Filter
 	if err := c.SetFilters(e.Ctx, player, filters); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to set the filter", err))
 	}
-	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconFilter)+" Set the %s filter.", name), Paused: player.Paused}))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconFilter)+" Set the %s filter.", name), Paused: player.Paused}))
 }

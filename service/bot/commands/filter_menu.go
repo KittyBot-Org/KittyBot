@@ -33,7 +33,7 @@ const (
 
 // OnFilterEditor shows the filter editor.
 func (c *commands) OnFilterEditor(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(ui.CreateComponents(filterEditor(c.Lavalink.Player(*e.GuildID()).Filters, c.savedFilters(e.Ctx, e.User().ID))...))
+	return e.CreateMessage(ui.CreateComponents(filterEditor(c.Lavalink.Player(*e.GuildID()).Filters, c.savedFilters(e.Ctx, e.User().ID), c.WebPlayerURL(*e.GuildID()))...))
 }
 
 // OnFilterEdit changes the filters as the clicked button or picked preset says.
@@ -50,7 +50,7 @@ func (c *commands) OnFilterEdit(e *handler.ComponentEvent) error {
 	if err = c.SetFilters(e.Ctx, player, edited); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to set the filters", err))
 	}
-	return e.UpdateMessage(ui.UpdateComponents(filterEditor(edited, c.savedFilters(e.Ctx, e.User().ID))...))
+	return e.UpdateMessage(ui.UpdateComponents(filterEditor(edited, c.savedFilters(e.Ctx, e.User().ID), c.WebPlayerURL(*e.GuildID()))...))
 }
 
 // editFilters returns the filters after a click in the editor.
@@ -107,7 +107,7 @@ func (c *commands) OnFilterSaveModal(e *handler.ModalEvent) error {
 		}
 		return e.CreateMessage(ui.CreateErr("Failed to save the preset", err))
 	}
-	return e.UpdateMessage(ui.UpdateComponents(filterEditor(current, c.savedFilters(e.Ctx, e.User().ID))...))
+	return e.UpdateMessage(ui.UpdateComponents(filterEditor(current, c.savedFilters(e.Ctx, e.User().ID), c.WebPlayerURL(*e.GuildID()))...))
 }
 
 // filterEdit is what a click in the editor does, see filters.Edit.
@@ -118,7 +118,8 @@ func filterEdit(data discord.ComponentInteractionData) string {
 	return strings.TrimPrefix(data.CustomID(), filterEditID)
 }
 
-func filterEditor(current lavalink.Filters, saved []db.FilterPreset) []discord.LayoutComponent {
+// filterEditor draws the editor. webPlayer is the link to the web player, which has more filters, or empty.
+func filterEditor(current lavalink.Filters, saved []db.FilterPreset, webPlayer string) []discord.LayoutComponent {
 	current = filters.Clean(current)
 	active := filters.Name(current)
 	if active == "" {
@@ -172,6 +173,10 @@ func filterEditor(current lavalink.Filters, saved []db.FilterPreset) []discord.L
 		}
 		components = append(components, discord.NewActionRow(discord.NewStringSelectMenu(filterSavedID, "Pick one of your presets", savedOptions...)))
 	}
+	last := []discord.InteractiveComponent{discord.NewSecondaryButton("Save as preset", filterSaveID).WithDisabled(filters.Describe(current) == "")}
+	if webPlayer != "" {
+		last = append(last, ui.WebPlayerButton(webPlayer))
+	}
 	components = append(components,
 		discord.NewSmallSeparator(),
 		step("Speed", fmt.Sprintf("%g×", speed), filters.EditSpeedDown, filters.EditSpeedUp, speed <= filters.MinScale, speed >= filters.MaxScale),
@@ -185,7 +190,7 @@ func filterEditor(current lavalink.Filters, saved []db.FilterPreset) []discord.L
 			toggle("Rotation", filters.EditRotation, current.Rotation != nil),
 			toggle("Muffled", filters.EditLowPass, current.LowPass != nil),
 		),
-		discord.NewActionRow(discord.NewSecondaryButton("Save as preset", filterSaveID).WithDisabled(filters.Describe(current) == "")),
+		discord.NewActionRow(last...),
 	)
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
 }

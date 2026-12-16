@@ -517,7 +517,7 @@ func (b *Bot) propose(ctx context.Context, command botwire.PlayerCommand, ask As
 	b.proposalSweep.Do(func() { go b.sweepProposals() })
 
 	if ask.Token == "" && ask.ChannelID != 0 {
-		if posted, err := b.Discord.Rest.CreateMessage(ask.ChannelID, ProposalMessage(p.Proposal), rest.WithCtx(ctx)); err != nil {
+		if posted, err := b.Discord.Rest.CreateMessage(ask.ChannelID, ProposalMessage(p.Proposal, b.WebPlayerURL(p.GuildID)), rest.WithCtx(ctx)); err != nil {
 			// The DJs can still decide on the website.
 			slog.ErrorContext(ctx, "failed to post proposal", slog.String("guild_id", command.GuildID.String()), tint.Err(err))
 		} else {
@@ -847,23 +847,28 @@ func ProposalCustomID(id string, verdict Verdict) string {
 	return "/dj/proposal/" + id + "/" + string(verdict)
 }
 
-// ProposalMessage asks the DJs about a proposal. It mentions who made it without pinging them.
-func ProposalMessage(p botwire.Proposal) discord.MessageCreate {
-	message := ui.CreateComponents(proposalComponents(p)...)
+// ProposalMessage asks the DJs about a proposal. It mentions who made it without pinging them. webPlayer is the link to
+// the web player, where they can decide too, or empty.
+func ProposalMessage(p botwire.Proposal, webPlayer string) discord.MessageCreate {
+	message := ui.CreateComponents(proposalComponents(p, webPlayer)...)
 	message.AllowedMentions = &discord.AllowedMentions{}
 	return message
 }
 
 // proposalComponents ask the DJs about a proposal, with buttons to approve or deny it.
-func proposalComponents(p botwire.Proposal) []discord.LayoutComponent {
+func proposalComponents(p botwire.Proposal, webPlayer string) []discord.LayoutComponent {
+	buttons := []discord.InteractiveComponent{
+		discord.NewSuccessButton("Approve", ProposalCustomID(p.ID, VerdictApprove)),
+		discord.NewDangerButton("Deny", ProposalCustomID(p.ID, VerdictDeny)),
+		discord.NewSecondaryButton("Mute for "+formatWait(mutePause), ProposalCustomID(p.ID, VerdictMute)),
+	}
+	if webPlayer != "" {
+		buttons = append(buttons, ui.WebPlayerButton(webPlayer))
+	}
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,
 		discord.NewTextDisplay(fmt.Sprintf("### DJ approval needed\n%s wants to %s\n-# Only DJs can decide. Expires %s",
 			discord.UserMention(p.UserID), p.Description, discord.FormattedTimestampMention(p.ExpiresAt.Unix(), discord.TimestampStyleRelative))),
-		discord.NewActionRow(
-			discord.NewSuccessButton("Approve", ProposalCustomID(p.ID, VerdictApprove)),
-			discord.NewDangerButton("Deny", ProposalCustomID(p.ID, VerdictDeny)),
-			discord.NewSecondaryButton("Mute for "+formatWait(mutePause), ProposalCustomID(p.ID, VerdictMute)),
-		),
+		discord.NewActionRow(buttons...),
 	)}
 }
 

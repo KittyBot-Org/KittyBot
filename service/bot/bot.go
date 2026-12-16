@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -106,6 +107,15 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		WebsiteURL: cfg.Links.WebsiteURL,
 	}
 	return b, nil
+}
+
+// WebPlayerURL is the link to the guild's player on the website, empty when there is no website.
+func (b *Bot) WebPlayerURL(guildID snowflake.ID) string {
+	website := strings.TrimRight(b.Config.Links.WebsiteURL, "/")
+	if website == "" {
+		return ""
+	}
+	return website + "/player/" + guildID.String()
 }
 
 type Bot struct {

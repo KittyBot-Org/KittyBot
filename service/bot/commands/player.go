@@ -352,7 +352,7 @@ func (c *commands) OnPlayerStatus(_ discord.SlashCommandInteractionData, e *hand
 	content += fmt.Sprintf("\n-# "+ui.Icon(ui.IconVolume)+" %d%% · %d songs in queue%s%s", player.Volume, len(queue.Tracks), loop, timeout)
 
 	view.Content = content
-	return e.CreateMessage(ui.CreatePlayer(view))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), view))
 }
 
 func (c *commands) OnPlayerPause(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -360,7 +360,7 @@ func (c *commands) OnPlayerPause(_ discord.SlashCommandInteractionData, e *handl
 	if err := player.Update(e.Ctx, disgolink.WithPaused(true)); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to pause the player", err))
 	}
-	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: ui.Icon(ui.IconPause) + " Paused the player.", Paused: true}))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), ui.Player{Content: ui.Icon(ui.IconPause) + " Paused the player.", Paused: true}))
 }
 
 func (c *commands) OnPlayerResume(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -368,7 +368,7 @@ func (c *commands) OnPlayerResume(_ discord.SlashCommandInteractionData, e *hand
 	if err := player.Update(e.Ctx, disgolink.WithPaused(false)); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to resume the player", err))
 	}
-	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: ui.Icon(ui.IconPlay) + " Resumed the player."}))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), ui.Player{Content: ui.Icon(ui.IconPlay) + " Resumed the player."}))
 }
 
 func (c *commands) OnPlayerStop(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -413,7 +413,7 @@ func (c *commands) OnPlayerNext(_ discord.SlashCommandInteractionData, e *handle
 	if track == nil {
 		return e.CreateMessage(ui.Create(skippedLast))
 	}
-	return e.CreateMessage(ui.CreatePlayer(playing(*track)))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), playing(*track)))
 }
 
 func (c *commands) OnPlayerPrevious(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -426,7 +426,7 @@ func (c *commands) OnPlayerPrevious(_ discord.SlashCommandInteractionData, e *ha
 		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 	}
 
-	return e.CreateMessage(ui.CreatePlayer(playing(*track)))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), playing(*track)))
 }
 
 func (c *commands) OnPlayerVolume(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -436,7 +436,7 @@ func (c *commands) OnPlayerVolume(data discord.SlashCommandInteractionData, e *h
 	if err := player.Update(e.Ctx, disgolink.WithVolume(volume)); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to set the volume", err))
 	}
-	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconVolume)+" Set the volume to %d%%.", volume), Paused: player.Paused}))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconVolume)+" Set the volume to %d%%.", volume), Paused: player.Paused}))
 }
 
 func (c *commands) OnPlayerBassBoost(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -449,7 +449,7 @@ func (c *commands) OnPlayerBassBoost(data discord.SlashCommandInteractionData, e
 	if err := c.SetFilters(e.Ctx, player, filters); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to set bass boost", err))
 	}
-	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconVolume)+" Set bass boost to %s.", level), Paused: player.Paused}))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconVolume)+" Set bass boost to %s.", level), Paused: player.Paused}))
 }
 
 // seekPosition is where /player seek seeks to. The time unit defaults to seconds.
@@ -468,7 +468,7 @@ func (c *commands) OnPlayerSeek(data discord.SlashCommandInteractionData, e *han
 	if err := c.Seek(e.Ctx, player, newPos); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to seek", err))
 	}
-	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconSeek)+" Seeked to %s.", ui.FormatDuration(newPos)), Paused: player.Paused}))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconSeek)+" Seeked to %s.", ui.FormatDuration(newPos)), Paused: player.Paused}))
 }
 
 func (c *commands) OnPlayerNextButton(e *handler.ComponentEvent) error {
@@ -484,7 +484,7 @@ func (c *commands) OnPlayerNextButton(e *handler.ComponentEvent) error {
 	if track == nil {
 		return e.UpdateMessage(ui.Update(skippedLast))
 	}
-	return e.UpdateMessage(ui.UpdatePlayer(playing(*track)))
+	return e.UpdateMessage(c.updatePlayer(*e.GuildID(), playing(*track)))
 }
 
 func (c *commands) OnPlayerPreviousButton(e *handler.ComponentEvent) error {
@@ -497,7 +497,7 @@ func (c *commands) OnPlayerPreviousButton(e *handler.ComponentEvent) error {
 		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 	}
 
-	return e.UpdateMessage(ui.UpdatePlayer(playing(*track)))
+	return e.UpdateMessage(c.updatePlayer(*e.GuildID(), playing(*track)))
 }
 
 func (c *commands) OnPlayerPlayPauseButton(e *handler.ComponentEvent) error {
@@ -508,12 +508,12 @@ func (c *commands) OnPlayerPlayPauseButton(e *handler.ComponentEvent) error {
 	}
 	// Keep showing the song, only swap the state and the play/pause button.
 	if track := player.Track; track != nil {
-		return e.UpdateMessage(ui.UpdatePlayer(nowPlaying(*track, paused)))
+		return e.UpdateMessage(c.updatePlayer(*e.GuildID(), nowPlaying(*track, paused)))
 	}
 	if paused {
-		return e.UpdateMessage(ui.UpdatePlayer(ui.Player{Content: ui.Icon(ui.IconPause) + " Paused the player.", Paused: true}))
+		return e.UpdateMessage(c.updatePlayer(*e.GuildID(), ui.Player{Content: ui.Icon(ui.IconPause) + " Paused the player.", Paused: true}))
 	}
-	return e.UpdateMessage(ui.UpdatePlayer(ui.Player{Content: ui.Icon(ui.IconPlay) + " Resumed the player."}))
+	return e.UpdateMessage(c.updatePlayer(*e.GuildID(), ui.Player{Content: ui.Icon(ui.IconPlay) + " Resumed the player."}))
 }
 
 func (c *commands) OnPlayerStopButton(e *handler.ComponentEvent) error {

@@ -15,7 +15,7 @@ import (
 func TestFilterEditor(t *testing.T) {
 	for _, current := range []lavalink.Filters{{}, filters.Presets[0].Filters, {Equalizer: &lavalink.Equalizer{0.9}}} {
 		ids, buttons := map[string]bool{}, 0
-		container := filterEditor(current, []db.FilterPreset{{ID: 1, Name: "Mine", Filters: current}, {ID: 2, Name: "Same", Filters: current}})[0].(discord.ContainerComponent)
+		container := filterEditor(current, []db.FilterPreset{{ID: 1, Name: "Mine", Filters: current}, {ID: 2, Name: "Same", Filters: current}}, "https://example.com/player/1")[0].(discord.ContainerComponent)
 		for _, component := range container.Components {
 			row, ok := component.(discord.ActionRowComponent)
 			if !ok {

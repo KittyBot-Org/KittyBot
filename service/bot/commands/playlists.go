@@ -217,7 +217,7 @@ func (c *commands) OnPlaylistPlay(data discord.SlashCommandInteractionData, e *h
 		return e.CreateMessage(ui.CreateErr("Failed to play the playlist", err))
 	}
 
-	return e.CreateMessage(ui.CreatePlayer(queued(track, tracks, source)))
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), queued(track, tracks, source)))
 }
 
 func (c *commands) OnPlaylistAdd(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
