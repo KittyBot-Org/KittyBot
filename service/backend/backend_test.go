@@ -29,6 +29,10 @@ func TestAccessFor(t *testing.T) {
 			t.Errorf("%s: accessFor = %s, want %s", test.name, got, test.want)
 		}
 	}
+	// Devs see everything on the website, but Discord doesn't let them add the bot everywhere.
+	if canInvite(discord.OAuth2Guild{Permissions: discord.PermissionKickMembers}) || !canInvite(discord.OAuth2Guild{Permissions: discord.PermissionManageGuild}) {
+		t.Error("canInvite doesn't go by Manage Server")
+	}
 }
 
 func TestSafeRedirect(t *testing.T) {

@@ -16,6 +16,16 @@ function inviteURL(guild: GuildSummary): string {
   return `/invite?guild_id=${guild.id}`;
 }
 
+// Adding the bot happens in another tab, so look again when the user comes back from it.
+const inviting = ref(false);
+function onFocus() {
+  if (!inviting.value) return;
+  inviting.value = false;
+  refresh();
+}
+onMounted(() => window.addEventListener("focus", onFocus));
+onBeforeUnmount(() => window.removeEventListener("focus", onFocus));
+
 const accessLabels: Record<string, string> = { admin: "Admin", moderator: "Moderator", member: "Member" };
 </script>
 
@@ -30,7 +40,7 @@ const accessLabels: Record<string, string> = { admin: "Admin", moderator: "Moder
     </div>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="errorMessage(error)" :actions="[{ label: 'Try again', onClick: () => refresh() }]" />
-    <div v-else-if="status === 'pending'" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div v-else-if="status === 'pending' && !guilds" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <USkeleton v-for="i in 6" :key="i" class="h-20" />
     </div>
     <template v-else>
@@ -44,7 +54,7 @@ const accessLabels: Record<string, string> = { admin: "Admin", moderator: "Moder
             </div>
             <UIcon name="i-lucide-chevron-right" class="size-5 text-dimmed" />
           </NuxtLink>
-          <a v-else :href="inviteURL(guild)" class="flex items-center gap-3 rounded-lg border border-dashed border-default p-4 opacity-75 transition hover:border-primary hover:opacity-100">
+          <a v-else :href="inviteURL(guild)" target="_blank" rel="noopener" @click="inviting = true" class="flex items-center gap-3 rounded-lg border border-dashed border-default p-4 opacity-75 transition hover:border-primary hover:opacity-100">
             <GuildIcon :name="guild.name" :icon-url="guild.icon_url" class="grayscale" />
             <div class="min-w-0 flex-1">
               <p class="truncate font-medium">{{ guild.name }}</p>

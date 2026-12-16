@@ -92,6 +92,10 @@ func (s *Server) handleGuilds(w http.ResponseWriter, _ *http.Request, current *s
 			limit <- struct{}{}
 			defer func() { <-limit }()
 			_, joined := s.Cache.Guild(guild.ID)
+			if !joined && !canInvite(guild) {
+				// There is nothing to do in a guild without the bot for someone who can't add it.
+				return
+			}
 			guilds[i] = guildInfo{
 				ID:      Snowflake(guild.ID),
 				Name:    guild.Name,
@@ -103,8 +107,7 @@ func (s *Server) handleGuilds(w http.ResponseWriter, _ *http.Request, current *s
 	}
 	wg.Wait()
 	guilds = slices.DeleteFunc(guilds, func(guild guildInfo) bool {
-		// Only admins can invite the bot, so the others have nothing to do in a guild without it.
-		return !guild.Joined && guild.Access < accessAdmin
+		return guild.ID == 0
 	})
 	slices.SortFunc(guilds, func(a, b guildInfo) int {
 		if a.Joined != b.Joined {

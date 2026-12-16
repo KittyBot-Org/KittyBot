@@ -34,7 +34,7 @@ const stats = computed(() =>
         <h1 class="font-display text-5xl text-primary sm:text-7xl">KittyBot</h1>
         <p class="text-xl text-muted sm:text-2xl">Here to manage your Discord</p>
         <div class="flex flex-wrap justify-center gap-3">
-          <UButton to="/invite" external size="xl" icon="i-simple-icons-discord" label="Add to Discord" />
+          <UButton to="/invite" external target="_blank" size="xl" icon="i-simple-icons-discord" label="Add to Discord" />
           <UButton to="/guilds" size="xl" color="neutral" variant="subtle" icon="i-lucide-layout-dashboard" label="Dashboard" />
         </div>
       </div>

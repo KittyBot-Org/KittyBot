@@ -54,6 +54,11 @@ func accessFor(guild discord.OAuth2Guild, dev bool) access {
 	return accessMember
 }
 
+// canInvite is whether Discord lets the user add the bot to the guild. Being a dev doesn't help there.
+func canInvite(guild discord.OAuth2Guild) bool {
+	return accessFor(guild, false) == accessAdmin
+}
+
 // guildAccess is a request's guild with what the user may do there.
 type guildAccess struct {
 	ID          snowflake.ID
