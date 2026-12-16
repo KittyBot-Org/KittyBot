@@ -72,7 +72,7 @@ To log in with Discord, add `<backend.public_url>/auth/callback` as an OAuth2 re
 
 ## Running more of it
 
-**Lavalink nodes:** add as many `[[nodes]]` to the bot's config as you like. Each needs the LavaQueue plugin. New players
+**Lavalink nodes:** add as many `[[lavalink_nodes]]` to the bot's config as you like. Each needs the LavaQueue plugin. New players
 go to the node with the least to do. When a node goes offline, its players move to another one with their queue, or wait
 up to two minutes for one.
 

@@ -220,15 +220,19 @@ func (b *Bot) checkShardCount() error {
 }
 
 func (b *Bot) ConnectLavalinkNodes() {
+	if len(b.Config.LavalinkNodes) == 0 {
+		slog.Warn("no lavalink_nodes in the config, so there is no music")
+		return
+	}
 	nodes, err := b.Database.ListLavalinkNodes(context.Background(), b.name())
 	if err != nil {
 		slog.Error("failed to get lavalink node session ids", tint.Err(err))
 	}
 
 	var wg sync.WaitGroup
-	for i := range b.Config.Nodes {
+	for i := range b.Config.LavalinkNodes {
 		wg.Add(1)
-		cfg := b.Config.Nodes[i]
+		cfg := b.Config.LavalinkNodes[i]
 		go func() {
 			defer wg.Done()
 

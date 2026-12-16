@@ -19,17 +19,18 @@ type Config struct {
 	Bot      BotConfig   `toml:"bot"`
 	Database db.Config   `toml:"database"`
 	Links    LinksConfig `toml:"links"`
-	Nodes    Nodes       `toml:"nodes"`
+	// LavalinkNodes play the music.
+	LavalinkNodes Nodes `toml:"lavalink_nodes"`
 }
 
 func (c Config) String() string {
-	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Bot: %s\n Database: %s\n Links: %s\n Nodes: %s\n",
+	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Bot: %s\n Database: %s\n Links: %s\n LavalinkNodes: %s\n",
 		c.Log,
 		c.Otel,
 		c.Bot,
 		c.Database,
 		c.Links,
-		c.Nodes,
+		c.LavalinkNodes,
 	)
 }
 

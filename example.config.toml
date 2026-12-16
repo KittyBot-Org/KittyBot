@@ -43,7 +43,7 @@ hastebin_url = 'https://hastebin.com'
 
 # The Lavalink nodes, which play the music. Each needs the LavaQueue plugin. With several, new players go to the one with
 # the least to do, and when one goes offline its players move to another. Several bots can use the same nodes.
-[[nodes]]
+[[lavalink_nodes]]
 name = 'node1'
 address = 'localhost:2333'
 password = '...'
