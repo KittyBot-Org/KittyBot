@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/topi314/tint"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
 )
 
@@ -208,6 +209,8 @@ type settings struct {
 	ModerationLogChannelID Snowflake `json:"moderation_log_channel_id"`
 	// DJModeEnabled makes what non-DJs do to the music a proposal while a DJ listens. It only counts with a DJ role.
 	DJModeEnabled bool `json:"dj_mode_enabled"`
+	// VoiceStatusEnabled shows the playing song as the voice channel's status.
+	VoiceStatusEnabled bool `json:"voice_status_enabled"`
 }
 
 func newSettings(guild dbsqlc.Guild) settings {
@@ -221,6 +224,7 @@ func newSettings(guild dbsqlc.Guild) settings {
 		RoleSaverEnabled:       guild.RoleSaverEnabled,
 		ModerationLogChannelID: storedID(guild.ModerationLogChannelID),
 		DJModeEnabled:          guild.DjModeEnabled,
+		VoiceStatusEnabled:     guild.VoiceStatusEnabled,
 	}
 }
 
@@ -253,6 +257,7 @@ type settingsUpdate struct {
 	RoleSaverEnabled       *bool      `json:"role_saver_enabled"`
 	ModerationLogChannelID *Snowflake `json:"moderation_log_channel_id"`
 	DJModeEnabled          *bool      `json:"dj_mode_enabled"`
+	VoiceStatusEnabled     *bool      `json:"voice_status_enabled"`
 }
 
 func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, current *session, _ login, guild guildAccess) {
@@ -316,6 +321,9 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 	if update.DJModeEnabled != nil {
 		stored.DjModeEnabled = *update.DJModeEnabled
 	}
+	if update.VoiceStatusEnabled != nil {
+		stored.VoiceStatusEnabled = *update.VoiceStatusEnabled
+	}
 	if err = s.Database.UpdateGuild(r.Context(), dbsqlc.UpdateGuildParams{
 		ID:                     stored.ID,
 		AnnouncementChannelID:  stored.AnnouncementChannelID,
@@ -327,11 +335,14 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 		RoleSaverEnabled:       stored.RoleSaverEnabled,
 		ModerationLogChannelID: stored.ModerationLogChannelID,
 		DjModeEnabled:          stored.DjModeEnabled,
+		VoiceStatusEnabled:     stored.VoiceStatusEnabled,
 	}); err != nil {
 		slog.ErrorContext(r.Context(), "failed to save settings", tint.Err(err))
 		writeError(w, http.StatusInternalServerError, "Failed to save the settings")
 		return
 	}
+	// The bot shows or clears the voice status right away.
+	botwire.Publish(s.NATS, botwire.SubjectSettingsChanged, botwire.SettingsChanged{GuildID: guild.ID})
 	slog.InfoContext(r.Context(), "settings changed", slog.String("guild_id", guild.ID.String()), slog.String("user_id", current.UserID.String()))
 	s.writeSettings(w, r, stored)
 }

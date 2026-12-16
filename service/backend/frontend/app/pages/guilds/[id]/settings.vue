@@ -95,6 +95,7 @@ const leavePlaceholders = [
             label="DJ mode"
             description="Needs a DJ role. DJs can also turn it off and on from the player, or with /player dj-mode."
           />
+          <USwitch v-model="form.voice_status_enabled" label="Voice channel status" description="Show the playing song as the status of the voice channel. KittyBot needs the Set Voice Channel Status permission, and leaves a status someone else set alone." />
         </div>
       </UCard>
 

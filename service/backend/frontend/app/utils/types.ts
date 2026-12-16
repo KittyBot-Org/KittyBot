@@ -127,6 +127,7 @@ export interface Settings {
   role_saver_enabled: boolean;
   moderation_log_channel_id: string | null;
   dj_mode_enabled: boolean;
+  voice_status_enabled: boolean;
 }
 
 export interface SettingsResponse {

@@ -13,7 +13,8 @@ SELECT id,
        dj_role_id,
        role_saver_enabled,
        moderation_log_channel_id,
-       dj_mode_enabled
+       dj_mode_enabled,
+       voice_status_enabled
 FROM guilds
 WHERE id = $1;
 
@@ -27,7 +28,8 @@ SET announcement_channel_id = $2,
     dj_role_id              = $7,
     role_saver_enabled      = $8,
     moderation_log_channel_id = $9,
-    dj_mode_enabled         = $10
+    dj_mode_enabled         = $10,
+    voice_status_enabled    = $11
 WHERE id = $1;
 
 -- name: DeleteMemberRoles :exec

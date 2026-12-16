@@ -26,6 +26,7 @@ type Guild struct {
 	RoleSaverEnabled       bool
 	ModerationLogChannelID int64
 	DjModeEnabled          bool
+	VoiceStatusEnabled     bool
 }
 
 type GuildTag struct {

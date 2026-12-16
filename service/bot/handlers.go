@@ -32,6 +32,12 @@ func (b *Bot) OnDiscordEvent(event bot.Event) {
 		slog.Debug("received voice state update")
 		b.onOwnVoiceState(context.Background(), e.VoiceState.GuildID, e.VoiceState.ChannelID, e.VoiceState.SessionID)
 		b.PlayerChanged(e.VoiceState.GuildID)
+	case *events.GuildVoiceChannelStatusUpdate:
+		status := ""
+		if e.Status != nil {
+			status = *e.Status
+		}
+		b.onVoiceStatus(e.EventVoiceChannelStatusUpdate.GuildID, e.ID, status)
 	case *events.GuildReady:
 		go b.recoverVoice(e.GuildID)
 	case *events.GuildAvailable:

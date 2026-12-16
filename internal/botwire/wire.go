@@ -25,6 +25,8 @@ const (
 	// SubjectPlayerWatch is published by the backend while someone watches a guild's player,
 	// so the bot only builds player events for guilds someone looks at.
 	SubjectPlayerWatch = "kittybot.bot.player.watch"
+	// SubjectSettingsChanged is published by the backend when someone saved a guild's settings on the website.
+	SubjectSettingsChanged = "kittybot.bot.settings_changed"
 	// subjectPlayerEvents is the prefix of the subject the bot publishes a guild's player on when it changes.
 	subjectPlayerEvents = "kittybot.bot.player.events."
 )
@@ -57,6 +59,11 @@ func PlayerEventsSubject(guildID snowflake.ID) string {
 // WatchInterval is how often the backend republishes a PlayerWatch while someone watches.
 // The bot stops publishing a guild's events after missing two of them.
 const WatchInterval = 30 * time.Second
+
+// SettingsChanged says whose settings were saved.
+type SettingsChanged struct {
+	GuildID snowflake.ID `json:"guild_id"`
+}
 
 // StatsRequest asks for the bot's numbers. With Ping set, it also measures how fast the Lavalink nodes answer. With
 // Details, it does that and returns the players of all guilds and what the nodes tell about themselves.

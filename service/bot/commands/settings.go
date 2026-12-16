@@ -87,6 +87,8 @@ func settingsPanel(settings dbsqlc.Guild, notice string) []discord.LayoutCompone
 		discord.NewActionRow(djRole),
 		discord.NewSection(discord.NewTextDisplay("**DJ mode** · "+onOff(settings.DjModeEnabled)+"\n-# While a DJ is in the voice channel, others propose what to do to the music and a DJ approves it")).
 			WithAccessory(toggle("dj_mode_enabled", settings.DjModeEnabled)),
+		discord.NewSection(discord.NewTextDisplay("**Voice channel status** · "+onOff(settings.VoiceStatusEnabled)+"\n-# Shows the playing song as the voice channel's status. Needs the Set Voice Channel Status permission")).
+			WithAccessory(toggle("voice_status_enabled", settings.VoiceStatusEnabled)),
 		discord.NewTextDisplay("**Moderation log**\n-# Where reports and AutoMod hits are posted. Without one, reports are off"),
 		discord.NewActionRow(modLog),
 	)}
@@ -115,6 +117,7 @@ var settingLabels = map[string]string{
 	"moderation_log_channel_id": "Moderation log",
 	"dj_role_id":                "DJ role",
 	"dj_mode_enabled":           "DJ mode",
+	"voice_status_enabled":      "Voice channel status",
 	"join_message":              "Join",
 	"leave_message":             "Leave",
 }
@@ -133,6 +136,7 @@ func (c *commands) OnSettingsToggle(e *handler.ComponentEvent) error {
 		"leave_messages_enabled": settings.LeaveMessagesEnabled,
 		"role_saver_enabled":     settings.RoleSaverEnabled,
 		"dj_mode_enabled":        settings.DjModeEnabled,
+		"voice_status_enabled":   settings.VoiceStatusEnabled,
 	}[column]
 	label := settingLabels[column]
 	if column != "dj_mode_enabled" {
@@ -144,6 +148,9 @@ func (c *commands) OnSettingsToggle(e *handler.ComponentEvent) error {
 	// The panel refuses members without Manage Server, so only their change counts.
 	if member := e.Member(); column == "dj_mode_enabled" && member != nil && member.Permissions.Has(discord.PermissionManageGuild) {
 		c.DJModeChanged(*e.GuildID(), enabled)
+	}
+	if column == "voice_status_enabled" {
+		c.VoiceStatusChanged(*e.GuildID())
 	}
 	return nil
 }

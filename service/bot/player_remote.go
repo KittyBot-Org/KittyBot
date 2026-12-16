@@ -73,6 +73,9 @@ func (b *Bot) startPlayerRemote() error {
 	if _, err := botwire.HandleAny(nc, botwire.SubjectPlayerSearch, b.onPlayerSearch); err != nil {
 		return err
 	}
+	if _, err := nc.Subscribe(botwire.SubjectSettingsChanged, b.onSettingsChanged); err != nil {
+		return err
+	}
 	_, err := nc.Subscribe(botwire.SubjectPlayerWatch, b.onPlayerWatch)
 	return err
 }
@@ -181,6 +184,15 @@ func rawNodeInfo(ctx context.Context, node *disgolink.Node) (json.RawMessage, er
 	return body, nil
 }
 
+// onSettingsChanged applies settings saved on the website that show right away.
+func (b *Bot) onSettingsChanged(msg *nats.Msg) {
+	var changed botwire.SettingsChanged
+	if err := json.Unmarshal(msg.Data, &changed); err != nil || !b.handles(changed.GuildID) {
+		return
+	}
+	b.VoiceStatusChanged(changed.GuildID)
+}
+
 func (b *Bot) onPlayerWatch(msg *nats.Msg) {
 	var watch botwire.PlayerWatch
 	if err := json.Unmarshal(msg.Data, &watch); err != nil {
@@ -195,6 +207,7 @@ func (b *Bot) onPlayerWatch(msg *nats.Msg) {
 func (b *Bot) PlayerChanged(guildID snowflake.ID) {
 	if b.Lavalink.ExistingPlayer(guildID) != nil {
 		b.copyQueueSoon(guildID)
+		b.updateVoiceStatus(guildID, false)
 	}
 	b.watchMu.Lock()
 	watchedAt, ok := b.watched[guildID]

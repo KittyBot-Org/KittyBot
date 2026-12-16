@@ -239,6 +239,7 @@ func (b *Bot) forgetPlayer(guildID snowflake.ID) {
 	b.playheads.drop(guildID)
 	b.queues.drop(guildID)
 	b.channels.Delete(guildID)
+	b.clearVoiceStatus(guildID)
 	b.resetTimeout(guildID)
 }
 

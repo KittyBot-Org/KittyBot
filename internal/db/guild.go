@@ -42,6 +42,8 @@ func (d *DB) SetGuildColumn(ctx context.Context, guildID int64, column string, v
 		settings.ModerationLogChannelID, err = int64Value(value)
 	case "dj_mode_enabled":
 		settings.DjModeEnabled, err = boolValue(value)
+	case "voice_status_enabled":
+		settings.VoiceStatusEnabled, err = boolValue(value)
 	default:
 		return fmt.Errorf("unknown guild column %s", column)
 	}
@@ -59,6 +61,7 @@ func (d *DB) SetGuildColumn(ctx context.Context, guildID int64, column string, v
 		RoleSaverEnabled:       settings.RoleSaverEnabled,
 		ModerationLogChannelID: settings.ModerationLogChannelID,
 		DjModeEnabled:          settings.DjModeEnabled,
+		VoiceStatusEnabled:     settings.VoiceStatusEnabled,
 	})
 }
 

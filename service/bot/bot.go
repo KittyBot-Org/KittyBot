@@ -148,6 +148,10 @@ type Bot struct {
 	// alone pauses the music while the bot is alone in a voice channel and leaves after a while.
 	alone           aloneWatcher
 	aloneLeaveAfter time.Duration
+	// voiceStatuses are what the bot shows as the status of its voice channels.
+	voiceStatuses voiceStatuses
+	// showsStatus replaces the database for the voice status setting in tests.
+	showsStatus func() bool
 	// timeoutOff are the guilds whose player goes on when everyone leaves, see TimeoutOff.
 	timeoutOff sync.Map
 
