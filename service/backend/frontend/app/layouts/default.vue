@@ -82,7 +82,10 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
 
     <UFooter>
       <template #left>
-        <p class="text-sm text-muted">KittyBot · free and open source</p>
+        <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+          <p class="text-sm text-muted">KittyBot · free and open source</p>
+          <UButton to="https://ko-fi.com/topi3141" target="_blank" label="Donate" variant="soft" size="sm" icon="i-simple-icons-kofi" />
+        </div>
       </template>
       <template #right>
         <UButton to="/privacy" label="Privacy" color="neutral" variant="ghost" size="sm" />
