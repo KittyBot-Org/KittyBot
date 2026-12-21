@@ -127,12 +127,15 @@ func (c *commands) playlistView(ctx context.Context, userID snowflake.ID, playli
 		options = append(options, ui.Option(fmt.Sprintf("%d. %s", start+i+1, track.Info.Title), strconv.FormatInt(row.ID, 10), track.Info.Author))
 	}
 	list.Selects = []ui.ListSelect{{CustomID: fmt.Sprintf("/playlists/%d/remove/%d", playlistID, page), Placeholder: "Remove a song", Options: options}}
-	list.Buttons = []discord.InteractiveComponent{
+	list.Buttons = []discord.ActionRowSubComponent{
 		discord.NewPrimaryButton("Play", fmt.Sprintf("/playlists/%d/play", playlistID)).
 			WithEmoji(ui.Emoji(ui.IconPlay)).
 			WithDisabled(len(rows) == 0),
-		discord.NewDangerButton("Delete playlist", fmt.Sprintf("/playlists/%d/delete-ask/%d", playlistID, page)),
 		discord.NewSecondaryButton("All playlists", "/playlists/list/0"),
+	}
+	list.More = []discord.MenuActionItemComponent{
+		discord.NewDangerMenuActionItem("Delete playlist", fmt.Sprintf("/playlists/%d/delete-ask/%d", playlistID, page)).
+			WithDescription("Asks first, a deleted playlist can't be brought back"),
 	}
 	return list, nil
 }
@@ -170,7 +173,8 @@ func (c *commands) OnPlaylistDeleteAsk(e *handler.ComponentEvent) error {
 	}
 	list.Notice = "Delete this playlist? This can't be undone."
 	list.Selects = nil
-	list.Buttons = []discord.InteractiveComponent{
+	list.More = nil
+	list.Buttons = []discord.ActionRowSubComponent{
 		discord.NewDangerButton("Yes, delete it", fmt.Sprintf("/playlists/%d/delete-yes", playlistID)),
 		discord.NewSecondaryButton("Cancel", fmt.Sprintf("/playlists/%d/page/%d", playlistID, list.Page)),
 	}
@@ -228,9 +232,13 @@ func (c *commands) likedList(ctx context.Context, userID snowflake.ID, page int,
 		{CustomID: fmt.Sprintf("/liked-songs/remove/%d", page), Placeholder: "Remove a song", Options: options},
 	}
 	if len(rows) > 0 {
-		list.Buttons = []discord.InteractiveComponent{
+		list.Buttons = []discord.ActionRowSubComponent{
 			discord.NewPrimaryButton("Play all", "/liked-songs/play-all").WithEmoji(ui.Emoji(ui.IconPlay)),
-			discord.NewDangerButton("Clear", fmt.Sprintf("/liked-songs/clear-ask/%d", page)).WithEmoji(ui.Emoji(ui.IconClear)),
+		}
+		list.More = []discord.MenuActionItemComponent{
+			discord.NewDangerMenuActionItem("Clear", fmt.Sprintf("/liked-songs/clear-ask/%d", page)).
+				WithDescription("Asks first, then removes all your liked songs").
+				WithEmoji(ui.Emoji(ui.IconClear)),
 		}
 	}
 	return list, nil
@@ -293,7 +301,8 @@ func (c *commands) OnLikedSongsClearAsk(e *handler.ComponentEvent) error {
 	}
 	list.Notice = "Remove all your liked songs? This can't be undone."
 	list.Selects = nil
-	list.Buttons = []discord.InteractiveComponent{
+	list.More = nil
+	list.Buttons = []discord.ActionRowSubComponent{
 		discord.NewDangerButton("Yes, clear them", "/liked-songs/clear-yes"),
 		discord.NewSecondaryButton("Cancel", fmt.Sprintf("/liked-songs/page/%d", list.Page)),
 	}

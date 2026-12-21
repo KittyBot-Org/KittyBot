@@ -144,6 +144,15 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			command.Action = botwire.ActionNext
 		case customID == "/player/stop":
 			command.Action = botwire.ActionStop
+		case customID == "/player/shuffle":
+			command.Action = botwire.ActionQueueShuffle
+		case customID == "/player/repeat":
+			queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, guildID)
+			if err != nil {
+				return command, gatePropose, err
+			}
+			command.Action = botwire.ActionQueueType
+			command.QueueType = string(nextRepeat(queue.Mode))
 		case strings.HasPrefix(customID, "/queue/jump/"), strings.HasPrefix(customID, "/queue/remove/"):
 			command.Action = botwire.ActionQueueJump
 			if strings.HasPrefix(customID, "/queue/remove/") {

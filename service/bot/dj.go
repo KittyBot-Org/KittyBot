@@ -702,7 +702,7 @@ func (b *Bot) DecideProposal(ctx context.Context, guildID snowflake.ID, id strin
 	decision := Decision{Proposal: p.Proposal}
 	var err error
 	outcome := "Denied by " + discord.UserMention(djID)
-	var buttons []discord.InteractiveComponent
+	var buttons []discord.ActionRowSubComponent
 	if verdict == VerdictMute {
 		outcome += ", who muted their requests for " + formatWait(mutePause)
 		buttons = append(buttons, discord.NewSecondaryButton("Unmute", "/dj/unmute/"+p.UserID.String()))
@@ -825,7 +825,7 @@ func (b *Bot) sweepProposals() {
 }
 
 // closeProposal shows the outcome on the proposal's Discord message, if it has one.
-func (b *Bot) closeProposal(p proposal, outcome string, buttons ...discord.InteractiveComponent) {
+func (b *Bot) closeProposal(p proposal, outcome string, buttons ...discord.ActionRowSubComponent) {
 	if p.Token == "" && p.MessageID == 0 {
 		return
 	}
@@ -857,7 +857,7 @@ func ProposalMessage(p botwire.Proposal, webPlayer string) discord.MessageCreate
 
 // proposalComponents ask the DJs about a proposal, with buttons to approve or deny it.
 func proposalComponents(p botwire.Proposal, webPlayer string) []discord.LayoutComponent {
-	buttons := []discord.InteractiveComponent{
+	buttons := []discord.ActionRowSubComponent{
 		discord.NewSuccessButton("Approve", ProposalCustomID(p.ID, VerdictApprove)),
 		discord.NewDangerButton("Deny", ProposalCustomID(p.ID, VerdictDeny)),
 		discord.NewSecondaryButton("Mute for "+formatWait(mutePause), ProposalCustomID(p.ID, VerdictMute)),
@@ -873,7 +873,7 @@ func proposalComponents(p botwire.Proposal, webPlayer string) []discord.LayoutCo
 }
 
 // proposalOutcome shows what became of a proposal. buttons replace the ones to decide on it, if there are any.
-func proposalOutcome(p proposal, outcome string, buttons ...discord.InteractiveComponent) []discord.LayoutComponent {
+func proposalOutcome(p proposal, outcome string, buttons ...discord.ActionRowSubComponent) []discord.LayoutComponent {
 	components := []discord.ContainerSubComponent{
 		discord.NewTextDisplay(fmt.Sprintf("%s wanted to %s\n-# %s", discord.UserMention(p.UserID), p.Description, outcome)),
 	}

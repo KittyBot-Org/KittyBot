@@ -29,7 +29,7 @@ func (c *commands) withWebPlayer(guildID *snowflake.ID, list ui.List) ui.List {
 		return list
 	}
 	if url := c.WebPlayerURL(*guildID); url != "" {
-		list.Buttons = append(list.Buttons, ui.WebPlayerButton(url))
+		list.More = append(list.More, ui.WebPlayerItem(url))
 	}
 	return list
 }

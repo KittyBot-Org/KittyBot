@@ -372,7 +372,14 @@ func (m *Moderation) render(ctx context.Context, report dbsqlc.Report, actions [
 			}
 			lines[i] = line
 		}
-		body = append(body, discord.NewSmallSeparator(), discord.NewTextDisplay(strings.Join(lines, "\n")))
+		// Closed by default, so a long history doesn't push the controls down.
+		label := "1 action taken"
+		if len(actions) > 1 {
+			label = fmt.Sprintf("%d actions taken", len(actions))
+		}
+		latest := actions[len(actions)-1]
+		body = append(body, discord.NewSmallSeparator(), discord.NewCollapsible(discord.NewCollapsibleItem(label, discord.NewTextDisplay(strings.Join(lines, "\n"))).
+			WithDescription(Trim(fmt.Sprintf("Latest: %s", latest.Action), 100))))
 	}
 
 	if !controls {
@@ -382,7 +389,7 @@ func (m *Moderation) render(ctx context.Context, report dbsqlc.Report, actions [
 	body = append(body, discord.NewSmallSeparator())
 	id := report.ID
 	if !report.Confirmed {
-		buttons := []discord.InteractiveComponent{
+		buttons := []discord.ActionRowSubComponent{
 			discord.NewSuccessButton("Confirm", fmt.Sprintf("/reports/%d/confirm", id)),
 			discord.NewDangerButton("Delete", fmt.Sprintf("/reports/%d/delete", id)),
 		}

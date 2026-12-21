@@ -77,6 +77,10 @@ func New(b *bot.Bot) handler.Router {
 			r.Component("/pause_play", cmds.OnPlayerPlayPauseButton)
 			r.Component("/next", cmds.OnPlayerNextButton)
 			r.Component("/stop", cmds.OnPlayerStopButton)
+			r.Component("/shuffle", cmds.OnPlayerShuffleButton)
+			r.Component("/repeat", cmds.OnPlayerRepeatButton)
+			r.Component("/queue", cmds.OnPlayerQueueButton)
+			r.Component("/filters", cmds.OnPlayerFiltersButton)
 		})
 	})
 	// The approve and deny buttons of a proposal, which non-DJs make while DJ mode applies.

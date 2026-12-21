@@ -29,12 +29,13 @@ func (c *commands) OnSettings(_ discord.SlashCommandInteractionData, e *handler.
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
 	}
-	return e.CreateMessage(ui.CreateComponents(settingsPanel(settings, "")...))
+	return e.CreateMessage(ui.CreateComponents(settingsPanel(settings, "", "")...))
 }
 
 // settingsPanel shows every setting with the control that changes it. Each control carries the column it changes in
-// its custom id, so the panel works without any state on the bot's side.
-func settingsPanel(settings dbsqlc.Guild, notice string) []discord.LayoutComponent {
+// its custom id, so the panel works without any state on the bot's side. The settings are grouped in collapsibles, and
+// the group with the changed column is open, since redrawing the panel closes the others.
+func settingsPanel(settings dbsqlc.Guild, notice string, changed string) []discord.LayoutComponent {
 	heading := "## Settings"
 	if notice != "" {
 		heading += "\n-# " + notice
@@ -60,8 +61,10 @@ func settingsPanel(settings dbsqlc.Guild, notice string) []discord.LayoutCompone
 	modLog := discord.NewChannelSelectMenu("/settings/channel/moderation_log_channel_id", "Reports are off").
 		WithChannelTypes(discord.ChannelTypeGuildText).
 		WithMinValues(0)
+	reports := "off"
 	if id := storedID(settings.ModerationLogChannelID); id != 0 {
 		modLog = modLog.SetDefaultValues(id)
+		reports = "on"
 	}
 	djRole := discord.NewRoleSelectMenu("/settings/role/dj_role_id", "No DJ role, everyone can control the music").
 		WithMinValues(0)
@@ -69,29 +72,68 @@ func settingsPanel(settings dbsqlc.Guild, notice string) []discord.LayoutCompone
 		djRole = djRole.SetDefaultValues(id)
 	}
 
+	group := func(group settingsGroup, description string, components ...discord.CollapsibleSubComponent) discord.CollapsibleItem {
+		return discord.NewCollapsibleItem(string(group), components...).
+			WithDescription(description).
+			WithExpanded(settingGroups[changed] == group)
+	}
+
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,
 		discord.NewTextDisplay(heading),
-		discord.NewSmallSeparator(),
-		message("Join messages", settings.JoinMessagesEnabled, settings.JoinMessage, "join_messages_enabled"),
-		message("Leave messages", settings.LeaveMessagesEnabled, settings.LeaveMessage, "leave_messages_enabled"),
-		discord.NewActionRow(
-			discord.NewSecondaryButton("Edit join message", "/settings/edit/join_message"),
-			discord.NewSecondaryButton("Edit leave message", "/settings/edit/leave_message"),
+		discord.NewCollapsible(
+			group(settingsMembers,
+				fmt.Sprintf("Join messages %s · Leave messages %s · Role saver %s", onOff(settings.JoinMessagesEnabled), onOff(settings.LeaveMessagesEnabled), onOff(settings.RoleSaverEnabled)),
+				message("Join messages", settings.JoinMessagesEnabled, settings.JoinMessage, "join_messages_enabled"),
+				message("Leave messages", settings.LeaveMessagesEnabled, settings.LeaveMessage, "leave_messages_enabled"),
+				discord.NewActionRow(
+					discord.NewSecondaryButton("Edit join message", "/settings/edit/join_message"),
+					discord.NewSecondaryButton("Edit leave message", "/settings/edit/leave_message"),
+				),
+				discord.NewTextDisplay("**Announcement channel**\n-# Where join and leave messages are posted"),
+				discord.NewActionRow(announcement),
+				discord.NewSmallSeparator(),
+				discord.NewSection(discord.NewTextDisplay("**Role saver** · "+onOff(settings.RoleSaverEnabled)+"\n-# Gives members their roles back when they rejoin")).
+					WithAccessory(toggle("role_saver_enabled", settings.RoleSaverEnabled)),
+			),
+			group(settingsMusic,
+				fmt.Sprintf("DJ mode %s · Voice channel status %s", onOff(settings.DjModeEnabled), onOff(settings.VoiceStatusEnabled)),
+				discord.NewTextDisplay("**DJ role**\n-# Who approves what others do to the music while DJ mode is on"),
+				discord.NewActionRow(djRole),
+				discord.NewSection(discord.NewTextDisplay("**DJ mode** · "+onOff(settings.DjModeEnabled)+"\n-# While a DJ is in the voice channel, others propose what to do to the music and a DJ approves it")).
+					WithAccessory(toggle("dj_mode_enabled", settings.DjModeEnabled)),
+				discord.NewSection(discord.NewTextDisplay("**Voice channel status** · "+onOff(settings.VoiceStatusEnabled)+"\n-# Shows the playing song as the voice channel's status. Needs the Set Voice Channel Status permission")).
+					WithAccessory(toggle("voice_status_enabled", settings.VoiceStatusEnabled)),
+			),
+			group(settingsModeration,
+				"Reports "+reports,
+				discord.NewTextDisplay("**Moderation log**\n-# Where reports and AutoMod hits are posted. Without one, reports are off"),
+				discord.NewActionRow(modLog),
+			),
 		),
-		discord.NewTextDisplay("**Announcement channel**\n-# Where join and leave messages are posted"),
-		discord.NewActionRow(announcement),
-		discord.NewSmallSeparator(),
-		discord.NewSection(discord.NewTextDisplay("**Role saver** · "+onOff(settings.RoleSaverEnabled)+"\n-# Gives members their roles back when they rejoin")).
-			WithAccessory(toggle("role_saver_enabled", settings.RoleSaverEnabled)),
-		discord.NewTextDisplay("**DJ role**\n-# Who approves what others do to the music while DJ mode is on"),
-		discord.NewActionRow(djRole),
-		discord.NewSection(discord.NewTextDisplay("**DJ mode** · "+onOff(settings.DjModeEnabled)+"\n-# While a DJ is in the voice channel, others propose what to do to the music and a DJ approves it")).
-			WithAccessory(toggle("dj_mode_enabled", settings.DjModeEnabled)),
-		discord.NewSection(discord.NewTextDisplay("**Voice channel status** · "+onOff(settings.VoiceStatusEnabled)+"\n-# Shows the playing song as the voice channel's status. Needs the Set Voice Channel Status permission")).
-			WithAccessory(toggle("voice_status_enabled", settings.VoiceStatusEnabled)),
-		discord.NewTextDisplay("**Moderation log**\n-# Where reports and AutoMod hits are posted. Without one, reports are off"),
-		discord.NewActionRow(modLog),
 	)}
+}
+
+// settingsGroup is a collapsible of the settings panel, named by its label.
+type settingsGroup string
+
+const (
+	settingsMembers    settingsGroup = "Members"
+	settingsMusic      settingsGroup = "Music"
+	settingsModeration settingsGroup = "Moderation"
+)
+
+// settingGroups is the group each column is in, which opens when the column changes.
+var settingGroups = map[string]settingsGroup{
+	"join_messages_enabled":     settingsMembers,
+	"leave_messages_enabled":    settingsMembers,
+	"join_message":              settingsMembers,
+	"leave_message":             settingsMembers,
+	"announcement_channel_id":   settingsMembers,
+	"role_saver_enabled":        settingsMembers,
+	"dj_role_id":                settingsMusic,
+	"dj_mode_enabled":           settingsMusic,
+	"voice_status_enabled":      settingsMusic,
+	"moderation_log_channel_id": settingsModeration,
 }
 
 // updateSettingsPanel stores one setting and redraws the panel with what changed.
@@ -106,7 +148,7 @@ func (c *commands) updateSettingsPanel(e *handler.ComponentEvent, column string,
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
 	}
-	return e.UpdateMessage(ui.UpdateComponents(settingsPanel(settings, notice)...))
+	return e.UpdateMessage(ui.UpdateComponents(settingsPanel(settings, notice, column)...))
 }
 
 var settingLabels = map[string]string{
@@ -221,7 +263,7 @@ func (c *commands) OnSettingsMessageModal(e *handler.ModalEvent) error {
 		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
 	}
 	// The modal comes from the panel, so it updates the panel in place.
-	return e.UpdateMessage(ui.UpdateComponents(settingsPanel(settings, settingLabels[column]+" message saved")...))
+	return e.UpdateMessage(ui.UpdateComponents(settingsPanel(settings, settingLabels[column]+" message saved", column)...))
 }
 
 func onOff(enabled bool) string {

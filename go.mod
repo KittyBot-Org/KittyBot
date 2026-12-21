@@ -3,7 +3,7 @@ module github.com/kittybot-org/kittybot
 go 1.27.4
 
 require (
-	github.com/disgoorg/disgo v0.20.1-0.20261203013804-666ea7728d59
+	github.com/disgoorg/disgo v0.21.0
 	github.com/disgoorg/disgolink/v4 v4.0.0-20261215234851-9088f1afe71a
 	github.com/disgoorg/json v1.2.0
 	github.com/disgoorg/lavaqueue-plugin v0.0.0-20261216114829-45fe0ac1a9a1

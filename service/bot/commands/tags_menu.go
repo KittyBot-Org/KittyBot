@@ -133,29 +133,40 @@ func tagCard(tag dbsqlc.GuildTag, userID snowflake.ID, member *discord.ResolvedM
 	}
 	id := "/tags/card/" + tag.Name
 
-	var buttons []discord.InteractiveComponent
+	var buttons []discord.ActionRowSubComponent
 	if confirmDelete {
 		heading += "\n-# Delete this tag? This can't be undone."
-		buttons = []discord.InteractiveComponent{
+		buttons = []discord.ActionRowSubComponent{
 			discord.NewDangerButton("Yes, delete it", id+"/delete-yes"),
 			discord.NewSecondaryButton("Cancel", id+"/show"),
 		}
 	} else {
-		buttons = append(buttons, discord.NewPrimaryButton("Send", id+"/send"))
+		buttons = append(buttons,
+			discord.NewPrimaryButton("Send", id+"/send"),
+			discord.NewSecondaryButton("All tags", "/tags/list/0"),
+		)
+		// Managing the tag is in an overflow menu, so Send stays the obvious click.
+		var more []discord.MenuActionItemComponent
 		if owner {
-			buttons = append(buttons, discord.NewSecondaryButton("Edit", id+"/edit"))
+			more = append(more, discord.NewDefaultMenuActionItem("Edit", id+"/edit").
+				WithDescription("Changes what the tag says"))
 		}
 		if manager && commandNamePattern.MatchString(tag.Name) {
 			if tag.CommandID > 0 {
-				buttons = append(buttons, discord.NewSecondaryButton("Unpublish", id+"/unpublish"))
+				more = append(more, discord.NewDefaultMenuActionItem("Unpublish", id+"/unpublish").
+					WithDescription("Removes the /"+tag.Name+" command"))
 			} else {
-				buttons = append(buttons, discord.NewSecondaryButton("Publish", id+"/publish"))
+				more = append(more, discord.NewDefaultMenuActionItem("Publish", id+"/publish").
+					WithDescription(ui.Trim("Adds it as the /"+tag.Name+" command", 100)))
 			}
 		}
 		if owner {
-			buttons = append(buttons, discord.NewDangerButton("Delete", id+"/delete-ask"))
+			more = append(more, discord.NewDangerMenuActionItem("Delete", id+"/delete-ask").
+				WithDescription("Asks first, a deleted tag can't be brought back"))
 		}
-		buttons = append(buttons, discord.NewSecondaryButton("All tags", "/tags/list/0"))
+		if len(more) > 0 {
+			buttons = append(buttons, ui.More(more...))
+		}
 	}
 
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,

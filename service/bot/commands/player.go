@@ -529,3 +529,56 @@ func (c *commands) OnPlayerStopButton(e *handler.ComponentEvent) error {
 
 	return e.UpdateMessage(ui.Update(ui.Icon(ui.IconStop) + " Stopped the player."))
 }
+
+func (c *commands) OnPlayerShuffleButton(e *handler.ComponentEvent) error {
+	player := c.Lavalink.Player(*e.GuildID())
+	if err := lavaqueue.ShuffleQueue(e.Ctx, player.Node, *e.GuildID()); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to shuffle queue", err))
+	}
+	return e.UpdateMessage(c.updatePlayer(*e.GuildID(), withNotice(player, ui.Icon(ui.IconShuffle)+" Shuffled the queue")))
+}
+
+// OnPlayerRepeatButton steps through the repeat modes like the queue menu's button: off, the song, the queue.
+func (c *commands) OnPlayerRepeatButton(e *handler.ComponentEvent) error {
+	player := c.Lavalink.Player(*e.GuildID())
+	queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, *e.GuildID())
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	next := nextRepeat(queue.Mode)
+	if _, err = lavaqueue.UpdateQueue(e.Ctx, player.Node, *e.GuildID(), lavaqueue.QueueUpdate{Mode: &next}); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to update player", err))
+	}
+	return e.UpdateMessage(c.updatePlayer(*e.GuildID(), withNotice(player, ui.Icon(ui.IconRepeat)+" Repeat: "+repeatLabel(next))))
+}
+
+// OnPlayerQueueButton shows the queue menu to whoever clicked, so the channel isn't filled with queues.
+func (c *commands) OnPlayerQueueButton(e *handler.ComponentEvent) error {
+	list, err := c.queueList(e.Ctx, *e.GuildID(), 0, "")
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	return e.CreateMessage(onlyYou(ui.CreateList(list)))
+}
+
+// OnPlayerFiltersButton opens the filter editor for whoever clicked.
+func (c *commands) OnPlayerFiltersButton(e *handler.ComponentEvent) error {
+	editor := filterEditor(c.Lavalink.Player(*e.GuildID()).Filters, c.savedFilters(e.Ctx, e.User().ID), c.WebPlayerURL(*e.GuildID()))
+	return e.CreateMessage(onlyYou(ui.CreateComponents(editor...)))
+}
+
+// withNotice keeps the player showing the playing song, with notice under it, like what a click in its menu did.
+func withNotice(player *disgolink.Player, notice string) ui.Player {
+	if track := player.Track; track != nil {
+		p := nowPlaying(*track, player.Paused)
+		p.Content += "\n-# " + notice
+		return p
+	}
+	return ui.Player{Content: notice, Paused: player.Paused}
+}
+
+// onlyYou makes a reply ephemeral.
+func onlyYou(message discord.MessageCreate) discord.MessageCreate {
+	message.Flags = message.Flags.Add(discord.MessageFlagEphemeral)
+	return message
+}

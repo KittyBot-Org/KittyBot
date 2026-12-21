@@ -146,7 +146,7 @@ func (g *Gateway) Start() error {
 		limiter.nats = nc
 	}
 
-	manager := sharding.New(g.Config.Gateway.Token, g.onEvent,
+	manager := sharding.New(g.Config.Gateway.Token, g.onEvent, g.onClose,
 		sharding.WithShardCount(shardCount),
 		sharding.WithShardIDs(shardIDs...),
 		sharding.WithGatewayConfigOpts(gatewayOpts...),
@@ -220,6 +220,11 @@ func (g *Gateway) Close() {
 	if g.rest != nil {
 		g.rest.Close(ctx)
 	}
+}
+
+// onClose is called when a shard closed and gave up reconnecting, which leaves it offline.
+func (g *Gateway) onClose(shard gateway.Gateway, err error) {
+	slog.Error("shard closed and can't reconnect", slog.Int("shard_id", shard.ShardID()), slog.Int("shard_count", shard.ShardCount()), tint.Err(err))
 }
 
 func (g *Gateway) onEvent(shard gateway.Gateway, eventType gateway.EventType, sequence int, event gateway.EventData) {

@@ -40,9 +40,11 @@ type List struct {
 	Page   int
 	Pages  int
 	PageID func(page int) string
-	// Selects and Buttons are shown under the entries, Accessory next to the title.
+	// Selects and Buttons are shown under the entries, Accessory next to the title. More are the less used actions,
+	// in an overflow menu at the end of the buttons.
 	Selects   []ListSelect
-	Buttons   []discord.InteractiveComponent
+	Buttons   []discord.ActionRowSubComponent
+	More      []discord.MenuActionItemComponent
 	Accessory discord.SectionAccessoryComponent
 }
 
@@ -71,20 +73,24 @@ func (l List) components() []discord.LayoutComponent {
 		))
 	}
 
-	if l.Pages > 1 || len(l.Buttons) > 0 {
+	buttons := l.Buttons
+	if len(l.More) > 0 {
+		buttons = append(buttons[:len(buttons):len(buttons)], More(l.More...))
+	}
+	if l.Pages > 1 || len(buttons) > 0 {
 		components = append(components, discord.NewSmallSeparator())
 	}
 	if l.Pages > 1 {
 		components = append(components, discord.NewActionRow(l.pager()...))
 	}
-	if len(l.Buttons) > 0 {
-		components = append(components, discord.NewActionRow(l.Buttons...))
+	if len(buttons) > 0 {
+		components = append(components, discord.NewActionRow(buttons...))
 	}
 	return []discord.LayoutComponent{Container(PrimaryColor, components...)}
 }
 
 // pager is ◀ page / pages ▶. The middle button draws the current page again, so it doubles as a refresh.
-func (l List) pager() []discord.InteractiveComponent {
+func (l List) pager() []discord.ActionRowSubComponent {
 	previous := discord.NewSecondaryButton("◀", "/noop/previous").WithDisabled(true)
 	if l.Page > 0 {
 		previous = discord.NewSecondaryButton("◀", l.PageID(l.Page-1))
@@ -93,7 +99,7 @@ func (l List) pager() []discord.InteractiveComponent {
 	if l.Page < l.Pages-1 {
 		next = discord.NewSecondaryButton("▶", l.PageID(l.Page+1))
 	}
-	return []discord.InteractiveComponent{
+	return []discord.ActionRowSubComponent{
 		previous,
 		discord.NewSecondaryButton(fmt.Sprintf("%d / %d", l.Page+1, l.Pages), l.PageID(l.Page)),
 		next,
