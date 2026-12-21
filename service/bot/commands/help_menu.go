@@ -11,7 +11,7 @@ import (
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
-// /bot help shows each category in a collapsible with its commands and their subcommands. Discord opens and closes
+// /help shows each category in a collapsible with its commands and their subcommands. Discord opens and closes
 // them without asking the bot.
 
 func (c *commands) OnBotHelp(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {

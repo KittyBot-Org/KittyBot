@@ -271,7 +271,7 @@ async function takeOut() {
             <UButton v-else icon="i-lucide-link" color="neutral" variant="subtle" label="Create a link" :disabled="pending" @click="createLink" />
           </div>
           <div class="space-y-2">
-            <p class="text-sm text-muted">Everyone in these servers can play it, on the website or with <code>/playlists play</code>.</p>
+            <p class="text-sm text-muted">Everyone in these servers can play it, on the website or from the <code>/playlist</code> menu.</p>
             <p v-if="!botGuilds.length" class="text-sm text-dimmed">KittyBot isn't in any of your servers.</p>
             <ul v-else class="max-h-56 space-y-2 overflow-y-auto pr-1">
               <li v-for="guild in botGuilds" :key="guild.id" class="flex items-center justify-between gap-2">

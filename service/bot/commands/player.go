@@ -29,38 +29,20 @@ var playCommand = discord.SlashCommandCreate{
 		discord.ApplicationCommandOptionString{
 			Name:        "source",
 			Description: "The source to search on",
-			Choices: []discord.ApplicationCommandOptionChoiceString{
-				{
-					Name:  "YouTube",
-					Value: string(lavalink.SearchTypeYouTube),
-				},
-				{
-					Name:  "YouTube Music",
-					Value: string(lavalink.SearchTypeYouTubeMusic),
-				},
-				{
-					Name:  "SoundCloud",
-					Value: string(lavalink.SearchTypeSoundCloud),
-				},
-				{
-					Name:  "Spotify",
-					Value: "spsearch",
-				},
-				{
-					Name:  "Apple Music",
-					Value: "amsearch",
-				},
-				{
-					Name:  "Deezer",
-					Value: "dzsearch",
-				},
-				{
-					Name:  "Deezer ISRC",
-					Value: "dzisrc",
-				},
-			},
+			Choices:     searchSources,
 		},
 	},
+}
+
+// searchSources are where /play and adding songs to a playlist search, when the query isn't a link.
+var searchSources = []discord.ApplicationCommandOptionChoiceString{
+	{Name: "YouTube", Value: string(lavalink.SearchTypeYouTube)},
+	{Name: "YouTube Music", Value: string(lavalink.SearchTypeYouTubeMusic)},
+	{Name: "SoundCloud", Value: string(lavalink.SearchTypeSoundCloud)},
+	{Name: "Spotify", Value: "spsearch"},
+	{Name: "Apple Music", Value: "amsearch"},
+	{Name: "Deezer", Value: "dzsearch"},
+	{Name: "Deezer ISRC", Value: "dzisrc"},
 }
 
 var playerCommand = discord.SlashCommandCreate{

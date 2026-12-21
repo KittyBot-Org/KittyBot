@@ -62,7 +62,7 @@ func (c BotConfig) String() string {
 
 // LinksConfig holds the links the commands send.
 type LinksConfig struct {
-	// WebsiteURL is where the website runs, which /bot dashboard links to.
+	// WebsiteURL is where the website runs, which /about links to.
 	WebsiteURL    string `toml:"website_url"`
 	SupportInvite string `toml:"support_invite"`
 	PrivacyURL    string `toml:"privacy_url"`

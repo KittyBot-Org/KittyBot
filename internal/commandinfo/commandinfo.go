@@ -1,4 +1,4 @@
-// Package commandinfo holds what both the bot's /bot help and the website's commands page say about the commands,
+// Package commandinfo holds what both the bot's /help and the website's commands page say about the commands,
 // beyond what Discord stores.
 package commandinfo
 
@@ -11,12 +11,12 @@ type Category struct {
 
 // Categories groups the commands, in the order they are shown.
 var Categories = []Category{
-	{"Music", "🎵", []string{"play", "player", "filters", "playlists", "liked-songs"}},
+	{"Music", "🎵", []string{"play", "player", "filters", "playlist", "liked-songs"}},
 	{"Tags", "🏷️", []string{"tag", "tags"}},
 	{"Utilities", "🧰", []string{"hastebin", "translate", "steal-emote"}},
 	{"Moderation", "🛡️", []string{"report", "Report message", "Report user", "mod"}},
 	{"Settings", "⚙️", []string{"settings"}},
-	{"Bot", "🐱", []string{"bot"}},
+	{"Bot", "🐱", []string{"about", "help"}},
 }
 
 // ContextDescriptions describes the message and user commands, which have no description on Discord.

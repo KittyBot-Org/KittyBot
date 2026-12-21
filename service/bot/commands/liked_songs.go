@@ -20,31 +20,10 @@ import (
 // The link text may be wrapped in backticks and may contain escaped characters like \].
 var trackRegex = regexp.MustCompile(`\[(?:\\.|[^\]\\])*]\(<(?P<url>[^>]+)>\)`)
 
+// likedSongsCommand opens the user's liked songs, where they are played and removed.
 var likedSongsCommand = discord.SlashCommandCreate{
 	Name:        "liked-songs",
-	Description: "Shows your liked songs.",
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionSubCommand{
-			Name:        "remove",
-			Description: "Removes a song from your liked songs.",
-			Options: []discord.ApplicationCommandOption{
-				discord.ApplicationCommandOptionInt{
-					Name:         "song",
-					Description:  "The song to remove.",
-					Required:     true,
-					Autocomplete: true,
-				},
-			},
-		},
-		discord.ApplicationCommandOptionSubCommand{
-			Name:        "show",
-			Description: "Shows your liked songs.",
-		},
-		discord.ApplicationCommandOptionSubCommand{
-			Name:        "clear",
-			Description: "Clears your liked songs.",
-		},
-	},
+	Description: "Shows your liked songs, to play or remove them",
 }
 
 func findTrackURL(content string) string {
@@ -140,46 +119,4 @@ func (c *commands) OnLikedSongsAddButton(e *handler.ComponentEvent) error {
 	create := ui.Createf(ui.Icon(ui.IconUnlike)+" Removed %s from your liked songs.", ui.FormatTrack(removed, 0))
 	create.Flags = discord.MessageFlagEphemeral
 	return e.CreateMessage(create)
-}
-
-func (c *commands) OnLikedSongsRemove(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	trackID := data.Int("song")
-
-	if err := c.Database.RemoveLikedTrack(e.Ctx, dbsqlc.RemoveLikedTrackParams{ID: int64(trackID), UserID: int64(e.User().ID)}); err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to remove song from your liked songs", err))
-	}
-
-	return e.CreateMessage(ui.Create("Removed song from your liked songs."))
-}
-
-func (c *commands) OnLikedSongsAutocomplete(e *handler.AutocompleteEvent) error {
-	query := e.Data.String("song")
-	likedTracks, err := c.Database.SearchLikedTracks(e.Ctx, dbsqlc.SearchLikedTracksParams{
-		UserID:      int64(e.User().ID),
-		Query:       query,
-		ResultLimit: 25,
-	})
-	if err != nil {
-		return e.AutocompleteResult(nil)
-	}
-
-	choices := make([]discord.AutocompleteChoice, len(likedTracks))
-	for i, row := range likedTracks {
-		track, err := bot.DecodeTrack(row.Track)
-		if err != nil {
-			return e.AutocompleteResult(nil)
-		}
-		choices[i] = discord.AutocompleteChoiceInt{
-			Name:  ui.Trim(track.Info.Title, 100),
-			Value: int(row.ID),
-		}
-	}
-	return e.AutocompleteResult(choices)
-}
-
-func (c *commands) OnLikedSongsClear(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	if err := c.Database.ClearLikedTracks(e.Ctx, int64(e.User().ID)); err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to clear liked songs", err))
-	}
-	return e.CreateMessage(ui.Create("Cleared liked songs."))
 }

@@ -136,11 +136,6 @@ func (c *commands) OnPlayerSkipTimeAutocomplete(e *handler.AutocompleteEvent) er
 	return e.AutocompleteResult(numberChoices(typed(e), true, presets))
 }
 
-// OnTagSearchAutocomplete suggests tag names for /tags search.
-func (c *commands) OnTagSearchAutocomplete(e *handler.AutocompleteEvent) error {
-	return c.tagNameChoices(e, e.Data.String("query"))
-}
-
 // languages are the languages /translate offers, by Google Translate's code.
 var languages = []struct{ code, name string }{
 	{"auto", "Detect the language"},

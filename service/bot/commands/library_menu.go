@@ -21,14 +21,15 @@ import (
 // and the playlist for a playlist's songs.
 
 func (c *commands) OnPlaylistsList(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	list, err := c.playlistsList(e.Ctx, e.User().ID, 0, "")
+	list, err := c.playlistsList(e.Ctx, e.User().ID, e.GuildID(), 0, "")
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get playlists", err))
 	}
 	return e.CreateMessage(ui.CreateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
-func (c *commands) playlistsList(ctx context.Context, userID snowflake.ID, page int, notice string) (ui.List, error) {
+// playlistsList draws a page of the user's playlists, with the ones others shared with the guild to play.
+func (c *commands) playlistsList(ctx context.Context, userID snowflake.ID, guildID *snowflake.ID, page int, notice string) (ui.List, error) {
 	playlists, err := c.Database.GetPlaylists(ctx, int64(userID))
 	if err != nil {
 		return ui.List{}, err
@@ -37,7 +38,7 @@ func (c *commands) playlistsList(ctx context.Context, userID snowflake.ID, page 
 	list := ui.List{
 		Title:  fmt.Sprintf("Your playlists · %d", len(playlists)),
 		Notice: notice,
-		Empty:  "You have no playlists. Make one with `/playlists create`.",
+		Empty:  "You have no playlists yet. Make one with New playlist in the menu.",
 		Page:   page,
 		Pages:  pages,
 		PageID: func(page int) string { return fmt.Sprintf("/playlists/list/%d", page) },
@@ -47,24 +48,24 @@ func (c *commands) playlistsList(ctx context.Context, userID snowflake.ID, page 
 		list.Lines = append(list.Lines, fmt.Sprintf("`%d.` %s", start+i+1, playlist.Name))
 		options = append(options, ui.Option(playlist.Name, strconv.FormatInt(playlist.ID, 10), ""))
 	}
-	list.Selects = []ui.ListSelect{{CustomID: "/playlists/open", Placeholder: "Open a playlist", Options: options}}
+	list.Selects = []ui.ListSelect{
+		{CustomID: "/playlists/open", Placeholder: "Open a playlist", Options: options},
+		{CustomID: "/playlists/play-shared", Placeholder: "Play one shared in this server", Options: c.sharedPlaylists(ctx, userID, guildID)},
+	}
+	list.More = []discord.MenuActionItemComponent{
+		discord.NewDefaultMenuActionItem("New playlist", playlistNewID).
+			WithDescription("Makes an empty playlist and opens it").
+			WithEmoji(ui.Emoji(ui.IconAdd)),
+	}
 	return list, nil
 }
 
 func (c *commands) OnPlaylistsPage(e *handler.ComponentEvent) error {
-	list, err := c.playlistsList(e.Ctx, e.User().ID, pageVar(e.Vars), "")
+	list, err := c.playlistsList(e.Ctx, e.User().ID, e.GuildID(), pageVar(e.Vars), "")
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get playlists", err))
 	}
 	return e.UpdateMessage(ui.UpdateList(c.withWebPlayer(e.GuildID(), list)))
-}
-
-func (c *commands) OnPlaylistShow(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	list, err := c.playlistView(e.Ctx, e.User().ID, int64(data.Int("playlist")), 0, "")
-	if err != nil {
-		return e.CreateMessage(libraryError(err, "Failed to get playlist"))
-	}
-	return e.CreateMessage(ui.CreateList(c.withWebPlayer(e.GuildID(), list)))
 }
 
 func (c *commands) OnPlaylistOpen(e *handler.ComponentEvent) error {
@@ -77,7 +78,7 @@ func (c *commands) OnPlaylistPage(e *handler.ComponentEvent) error {
 }
 
 func (c *commands) updatePlaylistView(e *handler.ComponentEvent, playlistID int64, page int, notice string) error {
-	list, err := c.playlistView(e.Ctx, e.User().ID, playlistID, page, notice)
+	list, err := c.playlistView(e.Ctx, e.User().ID, e.GuildID(), playlistID, page, notice)
 	if err != nil {
 		return e.CreateMessage(libraryError(err, "Failed to get playlist"))
 	}
@@ -99,7 +100,8 @@ func (c *commands) ownPlaylist(ctx context.Context, userID snowflake.ID, playlis
 	return playlist, nil
 }
 
-func (c *commands) playlistView(ctx context.Context, userID snowflake.ID, playlistID int64, page int, notice string) (ui.List, error) {
+// playlistView draws a page of one of the user's playlists. In a guild where a song plays, the menu offers to add it.
+func (c *commands) playlistView(ctx context.Context, userID snowflake.ID, guildID *snowflake.ID, playlistID int64, page int, notice string) (ui.List, error) {
 	playlist, err := c.ownPlaylist(ctx, userID, playlistID)
 	if err != nil {
 		return ui.List{}, err
@@ -112,7 +114,7 @@ func (c *commands) playlistView(ctx context.Context, userID snowflake.ID, playli
 	list := ui.List{
 		Title:  fmt.Sprintf("%s · %d %s", playlist.Name, len(rows), songs(len(rows))),
 		Notice: notice,
-		Empty:  "This playlist is empty. Add songs with `/playlists add`.",
+		Empty:  "This playlist is empty. Add songs from the menu.",
 		Page:   page,
 		Pages:  pages,
 		PageID: func(page int) string { return fmt.Sprintf("/playlists/%d/page/%d", playlistID, page) },
@@ -134,9 +136,21 @@ func (c *commands) playlistView(ctx context.Context, userID snowflake.ID, playli
 		discord.NewSecondaryButton("All playlists", "/playlists/list/0"),
 	}
 	list.More = []discord.MenuActionItemComponent{
+		discord.NewDefaultMenuActionItem("Add songs", fmt.Sprintf("/playlists/%d/add/%d", playlistID, page)).
+			WithDescription("Adds a song, or all of a playlist or album, by link or search").
+			WithEmoji(ui.Emoji(ui.IconAdd)),
+	}
+	if track := c.playingTrack(guildID); track != nil {
+		list.More = append(list.More, discord.NewDefaultMenuActionItem("Add the playing song", fmt.Sprintf("/playlists/%d/add-playing/%d", playlistID, page)).
+			WithDescription(ui.Trim(track.Info.Title, 100)).
+			WithEmoji(ui.Emoji(ui.IconMusic)))
+	}
+	list.More = append(list.More,
+		discord.NewDefaultMenuActionItem("Rename", fmt.Sprintf("/playlists/%d/rename/%d", playlistID, page)).
+			WithDescription("Gives the playlist a new name"),
 		discord.NewDangerMenuActionItem("Delete playlist", fmt.Sprintf("/playlists/%d/delete-ask/%d", playlistID, page)).
 			WithDescription("Asks first, a deleted playlist can't be brought back"),
-	}
+	)
 	return list, nil
 }
 
@@ -167,7 +181,7 @@ func (c *commands) OnPlaylistPlayButton(e *handler.ComponentEvent) error {
 // OnPlaylistDeleteAsk asks before deleting, since a playlist can't be brought back.
 func (c *commands) OnPlaylistDeleteAsk(e *handler.ComponentEvent) error {
 	playlistID := playlistVar(e.Vars)
-	list, err := c.playlistView(e.Ctx, e.User().ID, playlistID, pageVar(e.Vars), "")
+	list, err := c.playlistView(e.Ctx, e.User().ID, e.GuildID(), playlistID, pageVar(e.Vars), "")
 	if err != nil {
 		return e.CreateMessage(libraryError(err, "Failed to get playlist"))
 	}
@@ -189,7 +203,7 @@ func (c *commands) OnPlaylistDeleteYes(e *handler.ComponentEvent) error {
 	if err = c.Database.DeletePlaylist(e.Ctx, dbsqlc.DeletePlaylistParams{ID: playlist.ID, UserID: int64(e.User().ID)}); err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to delete playlist", err))
 	}
-	list, err := c.playlistsList(e.Ctx, e.User().ID, 0, fmt.Sprintf("Deleted playlist %s", playlist.Name))
+	list, err := c.playlistsList(e.Ctx, e.User().ID, e.GuildID(), 0, fmt.Sprintf("Deleted playlist %s", playlist.Name))
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get playlists", err))
 	}

@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -9,47 +11,80 @@ import (
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
-// botCommand is everything about KittyBot itself.
-var botCommand = discord.SlashCommandCreate{
-	Name:        "bot",
-	Description: "About KittyBot",
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionSubCommand{Name: "about", Description: "Shows information about KittyBot"},
-		discord.ApplicationCommandOptionSubCommand{Name: "help", Description: "Lists the commands"},
-		discord.ApplicationCommandOptionSubCommand{Name: "ping", Description: "Checks that KittyBot answers"},
-		discord.ApplicationCommandOptionSubCommand{Name: "uptime", Description: "Shows how long KittyBot has been running"},
-		discord.ApplicationCommandOptionSubCommand{Name: "vote", Description: "Shows your vote status"},
-		discord.ApplicationCommandOptionSubCommand{Name: "privacy", Description: "Shows the privacy policy"},
-		discord.ApplicationCommandOptionSubCommand{Name: "dashboard", Description: "Shows the dashboard link"},
-	},
-}
+// The commands about KittyBot itself: /about shows everything about it at once, /help the commands.
+var (
+	aboutCommand = discord.SlashCommandCreate{Name: "about", Description: "Shows KittyBot's version, uptime, your vote and its links"}
+	helpCommand  = discord.SlashCommandCreate{Name: "help", Description: "Lists the commands"}
+)
 
-func (c *commands) OnBotPing(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(ui.Create("Pong!"))
+// about is what /about shows.
+type about struct {
+	Name, Avatar     string
+	Version, Commit  string
+	Guilds           int
+	Started          time.Time
+	Latency          time.Duration
+	VoteExpiry       time.Time
+	Website, Vote    string
+	Privacy, Support string
 }
 
 func (c *commands) OnBotAbout(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	user, _ := c.Discord.Caches.SelfUser()
-	guilds := c.Discord.Caches.GuildsLen()
-	return e.CreateMessage(ui.Createf("%s\nVersion: `%s`\nCommit: `%s`\nGuilds: `%d`\nSupport: %s", user.Tag(), c.Version, c.Commit, guilds, c.Config.Links.SupportInvite))
-}
-
-func (c *commands) OnBotUptime(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(ui.Createf("Up for %s", time.Since(c.Started).Round(time.Second)))
-}
-
-func (c *commands) OnBotVote(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	expiry, err := c.Database.VoteExpiry(e.Ctx, int64(e.User().ID))
-	if err != nil || !expiry.Valid || time.Now().After(expiry.Time) {
-		return e.CreateMessage(ui.Createf("You have no active vote. %s", c.Config.Links.VoteURL))
+	info := about{
+		Name:    "KittyBot",
+		Version: c.Version,
+		Commit:  c.Commit,
+		Guilds:  c.Discord.Caches.GuildsLen(),
+		Started: c.Started,
+		// How long the interaction took to get here, which is what a slow answer feels like.
+		Latency: time.Since(e.ID().Time()),
+		Website: c.Config.Links.WebsiteURL,
+		Vote:    c.Config.Links.VoteURL,
+		Privacy: c.Config.Links.PrivacyURL,
+		Support: c.Config.Links.SupportInvite,
 	}
-	return e.CreateMessage(ui.Createf("Your vote lasts until %s", expiry.Time.Format(time.RFC822)))
+	if user, ok := c.Discord.Caches.SelfUser(); ok {
+		info.Name, info.Avatar = user.EffectiveName(), user.EffectiveAvatarURL()
+	}
+	if expiry, err := c.Database.VoteExpiry(e.Ctx, int64(e.User().ID)); err == nil && expiry.Valid {
+		info.VoteExpiry = expiry.Time
+	}
+	return e.CreateMessage(ui.CreateComponents(aboutView(info, time.Now())...))
 }
 
-func (c *commands) OnBotPrivacy(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(ui.Create(c.Config.Links.PrivacyURL))
-}
+// aboutView draws /about: the bot, how it runs, the user's vote, and a button for each link that is set.
+func aboutView(info about, now time.Time) []discord.LayoutComponent {
+	details := []string{
+		"## " + info.Name,
+		fmt.Sprintf("Version `%s` · commit `%s`", info.Version, info.Commit),
+		fmt.Sprintf("In %d %s · running since <t:%d:R> · answered in %d ms",
+			info.Guilds, plural(info.Guilds, "server", "servers"), info.Started.Unix(), info.Latency.Milliseconds()),
+	}
+	if info.VoteExpiry.After(now) {
+		details = append(details, fmt.Sprintf("Your vote lasts until <t:%d:f>. Thanks!", info.VoteExpiry.Unix()))
+	} else {
+		details = append(details, "You haven't voted lately.")
+	}
 
-func (c *commands) OnBotDashboard(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(ui.Create(c.Config.Links.WebsiteURL))
+	var head discord.ContainerSubComponent = discord.NewTextDisplay(strings.Join(details, "\n"))
+	if info.Avatar != "" {
+		head = discord.NewSection(discord.NewTextDisplay(strings.Join(details, "\n"))).WithAccessory(discord.NewThumbnail(info.Avatar))
+	}
+	components := []discord.ContainerSubComponent{head}
+
+	var links []discord.ActionRowSubComponent
+	for _, link := range []struct{ label, url string }{
+		{"Dashboard", info.Website},
+		{"Vote", info.Vote},
+		{"Privacy", info.Privacy},
+		{"Support", info.Support},
+	} {
+		if link.url != "" {
+			links = append(links, discord.NewLinkButton(link.label, link.url))
+		}
+	}
+	if len(links) > 0 {
+		components = append(components, discord.NewSmallSeparator(), discord.NewActionRow(links...))
+	}
+	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
 }

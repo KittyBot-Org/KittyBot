@@ -9,7 +9,6 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/json"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -19,33 +18,10 @@ import (
 
 var commandNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 
+// tagsCommand opens the server's tag list, where tags are made, found, sent, changed and published.
 var tagsCommand = discord.SlashCommandCreate{
 	Name:        "tags",
-	Description: "Create and send saved messages",
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionSubCommand{Name: "create", Description: "Creates a tag", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "name", Description: "The tag name", Required: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "delete", Description: "Deletes a tag", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "name", Description: "The tag name", Required: true, Autocomplete: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "edit", Description: "Edits a tag", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "name", Description: "The tag name", Required: true, Autocomplete: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "info", Description: "Shows information about a tag", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "name", Description: "The tag name", Required: true, Autocomplete: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "list", Description: "Lists tags in this server"},
-		discord.ApplicationCommandOptionSubCommand{Name: "search", Description: "Searches tags", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "query", Description: "The search query", Required: true, MaxLength: json.Ptr(50), Autocomplete: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "publish", Description: "Publishes a tag as a server command", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "name", Description: "The tag name", Required: true, Autocomplete: true},
-		}},
-		discord.ApplicationCommandOptionSubCommand{Name: "unpublish", Description: "Removes a published tag command", Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionString{Name: "name", Description: "The tag name", Required: true, Autocomplete: true},
-		}},
-	},
+	Description: "Lists this server's tags, to make, find, send and change them",
 }
 
 // tagCommand sends a tag. It is its own command, so sending one, the thing members do most, is short to type.
@@ -57,31 +33,6 @@ var tagCommand = discord.SlashCommandCreate{
 	},
 }
 
-func (c *commands) OnTagCreate(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	name := strings.ToLower(data.String("name"))
-	if !commandNamePattern.MatchString(name) {
-		return e.CreateMessage(ui.CreateError("Tag names must be 1-32 characters of a-z, 0-9, _ or -"))
-	}
-	if _, err := c.Database.GetTag(e.Ctx, dbsqlc.GetTagParams{GuildID: int64(*e.GuildID()), Name: name}); err == nil {
-		return e.CreateMessage(ui.CreateError("A tag with that name already exists"))
-	}
-	// The content can span lines, which a command option can't, so ask for it in a modal.
-	return e.Modal(tagContentModal("/tags/create/"+name, "Create tag "+name, ""))
-}
-
-func (c *commands) OnTagCreateModal(e *handler.ModalEvent) error {
-	name := e.Vars["name"]
-	if err := c.Database.CreateTag(e.Ctx, dbsqlc.CreateTagParams{
-		Name:    name,
-		GuildID: int64(*e.GuildID()),
-		UserID:  int64(e.User().ID),
-		Content: e.Data.Text("content"),
-	}); err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to create that tag", err))
-	}
-	return e.CreateMessage(ui.Createf("Created tag `%s`", name))
-}
-
 // tagContentModal asks for a tag's content, filled with its current content when editing.
 func tagContentModal(customID string, title string, content string) discord.ModalCreate {
 	input := discord.NewParagraphTextInput("content").WithMaxLength(2000)
@@ -89,28 +40,6 @@ func tagContentModal(customID string, title string, content string) discord.Moda
 		input = input.WithValue(content)
 	}
 	return discord.NewModalCreate(customID, title, discord.NewLabel("Content", input))
-}
-
-func (c *commands) OnTagDelete(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	if _, err := c.ownedTag(e.Ctx, *e.GuildID(), e.User().ID, e.Member(), data.String("name"), true); err != nil {
-		return e.CreateMessage(ui.CreateError(err.Error()))
-	}
-	tag, err := c.Database.DeleteTag(e.Ctx, dbsqlc.DeleteTagParams{GuildID: int64(*e.GuildID()), Name: data.String("name")})
-	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to delete that tag", err))
-	}
-	if tag.CommandID > 0 {
-		_ = c.Discord.Rest.DeleteGuildCommand(c.Discord.ApplicationID, *e.GuildID(), snowflake.ID(tag.CommandID))
-	}
-	return e.CreateMessage(ui.Createf("Deleted tag `%s`", tag.Name))
-}
-
-func (c *commands) OnTagEdit(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	tag, err := c.ownedTag(e.Ctx, *e.GuildID(), e.User().ID, e.Member(), data.String("name"), true)
-	if err != nil {
-		return e.CreateMessage(ui.CreateError(err.Error()))
-	}
-	return e.Modal(tagContentModal("/tags/edit/"+tag.Name, "Edit tag "+tag.Name, tag.Content))
 }
 
 func (c *commands) OnTagEditModal(e *handler.ModalEvent) error {
@@ -127,24 +56,6 @@ func (c *commands) OnTagEditModal(e *handler.ModalEvent) error {
 		return e.CreateMessage(ui.CreateErr("Failed to edit that tag", err))
 	}
 	return c.tagModalReply(e, tag.Name, "Saved the content", ui.Createf("Updated tag `%s`", tag.Name))
-}
-
-func (c *commands) OnTagPublish(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	if !hasPerm(e, discord.PermissionManageGuild) {
-		return e.CreateMessage(ui.CreateError("You need the Manage Server permission to publish tags"))
-	}
-	tag, err := c.ownedTag(e.Ctx, *e.GuildID(), e.User().ID, e.Member(), data.String("name"), false)
-	if err != nil {
-		return e.CreateMessage(ui.CreateError(err.Error()))
-	}
-	if !commandNamePattern.MatchString(tag.Name) {
-		return e.CreateMessage(ui.CreateError("That tag name cannot be a slash command"))
-	}
-	if tag.CommandID > 0 {
-		return e.CreateMessage(ui.CreateError("That tag is already published"))
-	}
-	// Ask for the command description in a modal, so it can be longer than a quick option and the name comes from autocomplete alone.
-	return e.Modal(tagPublishModal(tag.Name))
 }
 
 // tagPublishModal asks for the description of the command a tag is published as.
@@ -182,26 +93,6 @@ func (c *commands) OnTagPublishModal(e *handler.ModalEvent) error {
 		return e.CreateMessage(ui.CreateErr("Failed to store the published command", err))
 	}
 	return c.tagModalReply(e, tag.Name, "Published as /"+tag.Name, ui.Createf("Published `/%s`", tag.Name))
-}
-
-func (c *commands) OnTagUnpublish(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	if !hasPerm(e, discord.PermissionManageGuild) {
-		return e.CreateMessage(ui.CreateError("You need the Manage Server permission to unpublish tags"))
-	}
-	tag, err := c.ownedTag(e.Ctx, *e.GuildID(), e.User().ID, e.Member(), data.String("name"), false)
-	if err != nil {
-		return e.CreateMessage(ui.CreateError(err.Error()))
-	}
-	if tag.CommandID <= 0 {
-		return e.CreateMessage(ui.CreateError("That tag is not published"))
-	}
-	if err := c.Discord.Rest.DeleteGuildCommand(c.Discord.ApplicationID, *e.GuildID(), snowflake.ID(tag.CommandID)); err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to unpublish that tag", err))
-	}
-	if err := c.Database.SetTagCommandID(e.Ctx, dbsqlc.SetTagCommandIDParams{ID: tag.ID, CommandID: -1}); err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to update that tag", err))
-	}
-	return e.CreateMessage(ui.Createf("Unpublished `%s`", tag.Name))
 }
 
 func (c *commands) OnTagSend(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {

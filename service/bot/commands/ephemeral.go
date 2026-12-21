@@ -26,15 +26,9 @@ var alwaysEphemeral = []string{
 	"/Report message",
 	"/Report user",
 	"/player/muted",
-	"/playlists/list",
-	"/playlists/show",
-	"/playlists/create",
-	"/playlists/delete",
-	"/playlists/add",
-	"/playlists/remove",
-	"/liked-songs/show",
-	"/liked-songs/remove",
-	"/liked-songs/clear",
+	"/playlist",
+	"/playlists",
+	"/liked-songs",
 	"/steal-emote",
 }
 
@@ -116,7 +110,7 @@ func isEphemeral(interaction discord.Interaction) bool {
 		// Message and user commands have no subcommands, so their name is their path.
 		return isAlwaysEphemeral("/" + interaction.Data.CommandName())
 	case discord.ModalSubmitInteraction:
-		// Modals opened by an always ephemeral command, like /tags publish, answer the same way.
+		// Modals opened from an always ephemeral command's menu, like /tags, answer the same way.
 		return isAlwaysEphemeral(interaction.Data.CustomID)
 	}
 	return false

@@ -104,7 +104,7 @@ async function unpublish(tag: Tag) {
       <USkeleton v-for="i in 4" :key="i" class="h-24 w-full" />
     </div>
     <div v-else-if="!tags.length" class="rounded-lg border border-dashed border-default p-10 text-center text-muted">
-      No tags yet. Create one here or with <code>/tags create</code>.
+      No tags yet. Create one here or in the <code>/tags</code> menu.
     </div>
     <div v-else class="space-y-3">
       <UCard v-for="tag in filtered" :key="tag.id" variant="subtle">

@@ -18,7 +18,7 @@ var Commands = []discord.ApplicationCommandCreate{
 	playCommand,
 	withEphemeral(playerCommand, "now-playing", "queue", "history"),
 	filterCommand,
-	playlistsCommand,
+	playlistCommand,
 	likedSongsCommand,
 	withEphemeral(tagCommand),
 	tagsCommand,
@@ -27,7 +27,8 @@ var Commands = []discord.ApplicationCommandCreate{
 	reportUserAppCommand,
 	modCommand,
 	settingsCommand,
-	withEphemeral(botCommand),
+	withEphemeral(aboutCommand),
+	withEphemeral(helpCommand),
 	withEphemeral(hastebinCommand),
 	withEphemeral(translateCommand),
 	stealEmoteCommand,
@@ -118,23 +119,19 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/replay/{page}", cmds.OnHistoryReplay)
 		r.Component("/history-clear/{page}", cmds.OnHistoryClearButton)
 	})
+	router.SlashCommand("/playlist", cmds.OnPlaylistsList)
+	// The playlist menus of /playlist. Their custom ids stay under /playlists, so menus opened before /playlist keep working.
 	router.Route("/playlists", func(r handler.Router) {
-		r.SlashCommand("/list", cmds.OnPlaylistsList)
-		r.SlashCommand("/show", cmds.OnPlaylistShow)
-		r.Autocomplete("/show", cmds.OnPlaylistAutocomplete)
-		r.SlashCommand("/play", cmds.OnPlaylistPlay)
-		r.Autocomplete("/play", cmds.OnPlaylistPlayAutocomplete)
-		r.SlashCommand("/create", cmds.OnPlaylistCreate)
-		r.SlashCommand("/delete", cmds.OnPlaylistDelete)
-		r.Autocomplete("/delete", cmds.OnPlaylistAutocomplete)
-		r.SlashCommand("/add", cmds.OnPlaylistAdd)
-		r.Autocomplete("/add", cmds.OnPlaylistAutocomplete)
-		r.SlashCommand("/remove", cmds.OnPlaylistRemove)
-		r.Autocomplete("/remove", cmds.OnPlaylistRemoveAutocomplete)
-
-		// The playlist menus.
 		r.Component("/list/{page}", cmds.OnPlaylistsPage)
 		r.Component("/open", cmds.OnPlaylistOpen)
+		r.Component("/play-shared", cmds.OnPlaylistPlayShared)
+		r.Component("/new", cmds.OnPlaylistNew)
+		r.Modal("/new", cmds.OnPlaylistNewModal)
+		r.Component("/{playlist}/add/{page}", cmds.OnPlaylistAdd)
+		r.Modal("/{playlist}/add/{page}", cmds.OnPlaylistAddModal)
+		r.Component("/{playlist}/add-playing/{page}", cmds.OnPlaylistAddPlaying)
+		r.Component("/{playlist}/rename/{page}", cmds.OnPlaylistRename)
+		r.Modal("/{playlist}/rename/{page}", cmds.OnPlaylistRenameModal)
 		r.Component("/{playlist}/page/{page}", cmds.OnPlaylistPage)
 		r.Component("/{playlist}/remove/{page}", cmds.OnPlaylistRemoveSelect)
 		r.Component("/{playlist}/play", cmds.OnPlaylistPlayButton)
@@ -142,10 +139,7 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/{playlist}/delete-yes", cmds.OnPlaylistDeleteYes)
 	})
 	router.Route("/liked-songs", func(r handler.Router) {
-		r.SlashCommand("/show", cmds.OnLikedSongsShow)
-		r.SlashCommand("/remove", cmds.OnLikedSongsRemove)
-		r.Autocomplete("/remove", cmds.OnLikedSongsAutocomplete)
-		r.SlashCommand("/clear", cmds.OnLikedSongsClear)
+		r.SlashCommand("/", cmds.OnLikedSongsShow)
 		r.Component("/add", cmds.OnLikedSongsAddButton)
 
 		// The liked songs menu.
@@ -159,25 +153,15 @@ func New(b *bot.Bot) handler.Router {
 	router.SlashCommand("/tag", cmds.OnTagSend)
 	router.Autocomplete("/tag", cmds.OnTagAutocomplete)
 	router.Route("/tags", func(r handler.Router) {
-		r.SlashCommand("/create", cmds.OnTagCreate)
-		r.Modal("/create/{name}", cmds.OnTagCreateModal)
-		r.SlashCommand("/delete", cmds.OnTagDelete)
-		r.Autocomplete("/delete", cmds.OnTagAutocomplete)
-		r.SlashCommand("/edit", cmds.OnTagEdit)
-		r.Modal("/edit/{name}", cmds.OnTagEditModal)
-		r.Autocomplete("/edit", cmds.OnTagAutocomplete)
-		r.SlashCommand("/info", cmds.OnTagInfo)
-		r.Autocomplete("/info", cmds.OnTagAutocomplete)
-		r.SlashCommand("/list", cmds.OnTagList)
-		r.SlashCommand("/search", cmds.OnTagSearch)
-		r.Autocomplete("/search", cmds.OnTagSearchAutocomplete)
-		r.SlashCommand("/publish", cmds.OnTagPublish)
-		r.Autocomplete("/publish", cmds.OnTagAutocomplete)
-		r.Modal("/publish/{name}", cmds.OnTagPublishModal)
-		r.SlashCommand("/unpublish", cmds.OnTagUnpublish)
-		r.Autocomplete("/unpublish", cmds.OnTagAutocomplete)
+		r.SlashCommand("/", cmds.OnTagList)
 
-		// The tag list and tag card menus.
+		// The tag list and tag card menus, and their modals.
+		r.Component("/new", cmds.OnTagNew)
+		r.Modal("/new", cmds.OnTagNewModal)
+		r.Component("/find", cmds.OnTagFind)
+		r.Modal("/find", cmds.OnTagFindModal)
+		r.Modal("/edit/{name}", cmds.OnTagEditModal)
+		r.Modal("/publish/{name}", cmds.OnTagPublishModal)
 		r.Component("/list/{page}", cmds.OnTagListPage)
 		r.Component("/search/{page}/{query}", cmds.OnTagSearchPage)
 		r.Component("/open", cmds.OnTagOpen)
@@ -225,16 +209,10 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/role/{column}", cmds.OnSettingsRole)
 		r.Modal("/message/{column}", cmds.OnSettingsMessageModal)
 	})
-	router.Route("/bot", func(r handler.Router) {
-		r.SlashCommand("/about", cmds.OnBotAbout)
-		r.SlashCommand("/help", cmds.OnBotHelp)
-		r.Component("/help", cmds.OnBotHelpSelect)
-		r.SlashCommand("/ping", cmds.OnBotPing)
-		r.SlashCommand("/uptime", cmds.OnBotUptime)
-		r.SlashCommand("/vote", cmds.OnBotVote)
-		r.SlashCommand("/privacy", cmds.OnBotPrivacy)
-		r.SlashCommand("/dashboard", cmds.OnBotDashboard)
-	})
+	router.SlashCommand("/about", cmds.OnBotAbout)
+	router.SlashCommand("/help", cmds.OnBotHelp)
+	// The category menu of help messages from when /help was /bot help.
+	router.Component("/bot/help", cmds.OnBotHelpSelect)
 	router.SlashCommand("/hastebin", cmds.OnHastebin)
 	router.Modal("/hastebin/{visibility}", cmds.OnHastebinModal)
 	router.SlashCommand("/translate", cmds.OnTranslate)
