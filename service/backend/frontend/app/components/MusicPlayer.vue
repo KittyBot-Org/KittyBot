@@ -365,90 +365,95 @@ async function removeLiked(id: number) {
                   </div>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-y-2 sm:gap-x-2">
-                  <UTooltip text="Previous">
-                    <UButton icon="i-lucide-skip-back" color="neutral" variant="ghost" size="lg" aria-label="Previous" :disabled="!inBotChannel || pending" @click="command('previous')" />
-                  </UTooltip>
-                  <UButton
-                    :icon="player?.paused ? 'i-lucide-play' : 'i-lucide-pause'"
-                    size="xl"
-                    class="rounded-full"
-                    :aria-label="player?.paused ? 'Resume' : 'Pause'"
-                    :disabled="!inBotChannel || pending"
-                    @click="command(player?.paused ? 'resume' : 'pause')"
-                  />
-                  <UTooltip text="Next">
-                    <UButton icon="i-lucide-skip-forward" color="neutral" variant="ghost" size="lg" aria-label="Next" :disabled="!inBotChannel || pending" @click="command('next')" />
-                  </UTooltip>
-                  <UTooltip text="Stop and leave">
-                    <UButton icon="i-lucide-square" color="neutral" variant="ghost" size="lg" aria-label="Stop" :disabled="!inBotChannel || pending" @click="command('stop')" />
-                  </UTooltip>
-                  <UTooltip :text="queueType.label">
-                    <UButton
-                      :icon="queueType.icon"
-                      :color="queueType.value === 'normal' ? 'neutral' : 'primary'"
-                      variant="ghost"
-                      size="lg"
-                      :aria-label="queueType.label"
-                      :disabled="!inBotChannel || pending"
-                      @click="cycleQueueType"
-                    />
-                  </UTooltip>
-                  <UTooltip :text="player?.autoplay ? 'Autoplay on: similar songs play when the queue runs out' : 'Autoplay off'">
-                    <UButton
-                      icon="i-lucide-infinity"
-                      :color="player?.autoplay ? 'primary' : 'neutral'"
-                      variant="ghost"
-                      size="lg"
-                      :aria-label="player?.autoplay ? 'Turn autoplay off' : 'Turn autoplay on'"
-                      :aria-pressed="!!player?.autoplay"
-                      :disabled="!inBotChannel || pending"
-                      @click="toggleAutoplay"
-                    />
-                  </UTooltip>
-                  <UTooltip text="Like">
-                    <UButton icon="i-lucide-heart" color="neutral" variant="ghost" size="lg" aria-label="Like" :disabled="pending" @click="command('like')" />
-                  </UTooltip>
-                  <UDropdownMenu :items="addToPlaylistItems" :content="{ align: 'start' }" @update:open="(open: boolean) => open && loadLibrary()">
-                    <UTooltip text="Add to playlist">
-                      <UButton icon="i-lucide-list-plus" color="neutral" variant="ghost" size="lg" aria-label="Add to playlist" :disabled="!track?.encoded || playlists.pending.value" />
+                <!-- Playback on top, the song's actions and the volume under it, so the volume never sits alone. -->
+                <div class="flex flex-col gap-2">
+                  <div class="flex flex-wrap items-center gap-1 sm:gap-2">
+                    <UTooltip text="Previous">
+                      <UButton icon="i-lucide-skip-back" color="neutral" variant="ghost" size="lg" aria-label="Previous" :disabled="!inBotChannel || pending" @click="command('previous')" />
                     </UTooltip>
-                  </UDropdownMenu>
-                  <UTooltip :text="lyricsOpen ? 'Hide lyrics' : 'Lyrics'">
                     <UButton
-                      icon="i-lucide-mic-vocal"
-                      :color="lyricsOpen ? 'primary' : 'neutral'"
-                      variant="ghost"
-                      size="lg"
-                      aria-label="Lyrics"
-                      :aria-pressed="lyricsOpen"
-                      :disabled="!track"
-                      @click="lyricsOpen = !lyricsOpen"
-                    />
-                  </UTooltip>
-                  <UTooltip text="Filters">
-                    <UButton
-                      icon="i-lucide-sliders-horizontal"
-                      :color="hasFilters ? 'primary' : 'neutral'"
-                      variant="ghost"
-                      size="lg"
-                      aria-label="Filters"
-                      @click="filtersOpen = true"
-                    />
-                  </UTooltip>
-                  <div class="flex w-full items-center gap-2 @2xl:ml-auto @2xl:w-52">
-                    <UIcon :name="shownVolume === 0 ? 'i-lucide-volume-x' : 'i-lucide-volume-2'" class="size-5 shrink-0 text-muted" />
-                    <USlider
-                      :model-value="shownVolume"
-                      :min="0"
-                      :max="200"
-                      :step="5"
-                      size="sm"
+                      :icon="player?.paused ? 'i-lucide-play' : 'i-lucide-pause'"
+                      size="xl"
+                      class="rounded-full"
+                      :aria-label="player?.paused ? 'Resume' : 'Pause'"
                       :disabled="!inBotChannel || pending"
-                      @update:model-value="(value) => (volume = value ?? null)"
-                      @change="setVolume(volume ?? undefined)"
+                      @click="command(player?.paused ? 'resume' : 'pause')"
                     />
-                    <span class="w-9 text-right text-xs tabular-nums text-muted">{{ shownVolume }}%</span>
+                    <UTooltip text="Next">
+                      <UButton icon="i-lucide-skip-forward" color="neutral" variant="ghost" size="lg" aria-label="Next" :disabled="!inBotChannel || pending" @click="command('next')" />
+                    </UTooltip>
+                    <UTooltip text="Stop and leave">
+                      <UButton icon="i-lucide-square" color="neutral" variant="ghost" size="lg" aria-label="Stop" :disabled="!inBotChannel || pending" @click="command('stop')" />
+                    </UTooltip>
+                    <UTooltip :text="queueType.label">
+                      <UButton
+                        :icon="queueType.icon"
+                        :color="queueType.value === 'normal' ? 'neutral' : 'primary'"
+                        variant="ghost"
+                        size="lg"
+                        :aria-label="queueType.label"
+                        :disabled="!inBotChannel || pending"
+                        @click="cycleQueueType"
+                      />
+                    </UTooltip>
+                    <UTooltip :text="player?.autoplay ? 'Autoplay on: similar songs play when the queue runs out' : 'Autoplay off'">
+                      <UButton
+                        icon="i-lucide-infinity"
+                        :color="player?.autoplay ? 'primary' : 'neutral'"
+                        variant="ghost"
+                        size="lg"
+                        :aria-label="player?.autoplay ? 'Turn autoplay off' : 'Turn autoplay on'"
+                        :aria-pressed="!!player?.autoplay"
+                        :disabled="!inBotChannel || pending"
+                        @click="toggleAutoplay"
+                      />
+                    </UTooltip>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1 sm:gap-2">
+                    <UTooltip text="Like">
+                      <UButton icon="i-lucide-heart" color="neutral" variant="ghost" size="lg" aria-label="Like" :disabled="pending" @click="command('like')" />
+                    </UTooltip>
+                    <UDropdownMenu :items="addToPlaylistItems" :content="{ align: 'start' }" @update:open="(open: boolean) => open && loadLibrary()">
+                      <UTooltip text="Add to playlist">
+                        <UButton icon="i-lucide-list-plus" color="neutral" variant="ghost" size="lg" aria-label="Add to playlist" :disabled="!track?.encoded || playlists.pending.value" />
+                      </UTooltip>
+                    </UDropdownMenu>
+                    <UTooltip :text="lyricsOpen ? 'Hide lyrics' : 'Lyrics'">
+                      <UButton
+                        icon="i-lucide-mic-vocal"
+                        :color="lyricsOpen ? 'primary' : 'neutral'"
+                        variant="ghost"
+                        size="lg"
+                        aria-label="Lyrics"
+                        :aria-pressed="lyricsOpen"
+                        :disabled="!track"
+                        @click="lyricsOpen = !lyricsOpen"
+                      />
+                    </UTooltip>
+                    <UTooltip text="Filters">
+                      <UButton
+                        icon="i-lucide-sliders-horizontal"
+                        :color="hasFilters ? 'primary' : 'neutral'"
+                        variant="ghost"
+                        size="lg"
+                        aria-label="Filters"
+                        @click="filtersOpen = true"
+                      />
+                    </UTooltip>
+                    <div class="ml-auto flex min-w-36 max-w-56 flex-1 items-center gap-2">
+                      <UIcon :name="shownVolume === 0 ? 'i-lucide-volume-x' : 'i-lucide-volume-2'" class="size-5 shrink-0 text-muted" />
+                      <USlider
+                        :model-value="shownVolume"
+                        :min="0"
+                        :max="200"
+                        :step="5"
+                        size="sm"
+                        :disabled="!inBotChannel || pending"
+                        @update:model-value="(value) => (volume = value ?? null)"
+                        @change="setVolume(volume ?? undefined)"
+                      />
+                      <span class="w-9 text-right text-xs tabular-nums text-muted">{{ shownVolume }}%</span>
+                    </div>
                   </div>
                 </div>
               </div>
