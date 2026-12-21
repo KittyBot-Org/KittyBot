@@ -13,10 +13,9 @@ type Category struct {
 var Categories = []Category{
 	{"Music", "🎵", []string{"play", "player", "filters", "playlist", "liked-songs"}},
 	{"Tags", "🏷️", []string{"tag", "tags"}},
-	{"Utilities", "🧰", []string{"hastebin", "Upload to hastebin", "translate", "steal-emote"}},
 	{"Moderation", "🛡️", []string{"report", "Report message", "Report user", "mod"}},
-	{"Settings", "⚙️", []string{"settings"}},
-	{"Bot", "🐱", []string{"about", "help"}},
+	{"Utilities", "🧰", []string{"hastebin", "Upload to hastebin", "translate", "steal-emote"}},
+	{"Bot", "🐱", []string{"settings", "about", "help"}},
 }
 
 // ContextDescriptions describes the message and user commands, which have no description on Discord.
