@@ -1,12 +1,16 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
@@ -88,4 +92,49 @@ func songs(n int) string {
 		return "song"
 	}
 	return "songs"
+}
+
+// maxChapterOptions is how many options a select menu takes.
+const maxChapterOptions = 25
+
+// chapterLine says which chapter plays.
+func chapterLine(chapters []botwire.Chapter, current int) string {
+	if current < 0 {
+		return fmt.Sprintf("-# %d chapters", len(chapters))
+	}
+	return fmt.Sprintf("-# Chapter %d of %d · **%s**", current+1, len(chapters), ui.Trim(chapters[current].Name, 100))
+}
+
+// chapterMenu jumps to a chapter of the playing song. With more chapters than a menu takes, it shows the ones around
+// the playing one.
+func chapterMenu(chapters []botwire.Chapter, current int) discord.ActionRowComponent {
+	from := 0
+	if len(chapters) > maxChapterOptions {
+		from = min(max(current-maxChapterOptions/2, 0), len(chapters)-maxChapterOptions)
+	}
+	to := min(from+maxChapterOptions, len(chapters))
+	options := make([]discord.StringSelectMenuOption, 0, to-from)
+	for i := from; i < to; i++ {
+		chapter := chapters[i]
+		name := chapter.Name
+		if strings.TrimSpace(name) == "" {
+			name = fmt.Sprintf("Chapter %d", i+1)
+		}
+		options = append(options, discord.NewStringSelectMenuOption(ui.Trim(name, 100), strconv.FormatInt(chapter.Start, 10)).
+			WithDescription(fmt.Sprintf("%d · %s", i+1, ui.FormatDuration(lavalink.Duration(chapter.Start)*lavalink.Millisecond))).
+			WithDefault(i == current))
+	}
+	return discord.NewActionRow(discord.NewStringSelectMenu("/player/chapter", "Jump to a chapter", options...))
+}
+
+// chapterStart is where the chapter picked in the menu starts.
+func chapterStart(data discord.StringSelectMenuInteractionData) (lavalink.Duration, error) {
+	if len(data.Values) == 0 {
+		return 0, errors.New("no chapter picked")
+	}
+	ms, err := strconv.ParseInt(data.Values[0], 10, 64)
+	if err != nil || ms < 0 {
+		return 0, errors.New("invalid chapter")
+	}
+	return lavalink.Duration(ms) * lavalink.Millisecond, nil
 }

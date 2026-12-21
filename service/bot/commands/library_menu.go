@@ -336,6 +336,10 @@ func (c *commands) playFromMenu(e *handler.ComponentEvent, tracks []lavalink.Tra
 	if len(tracks) == 0 {
 		return e.CreateMessage(ui.CreateError("There is nothing to play"))
 	}
+	// The menus work anywhere, playing from them only where the music is.
+	if err := c.checkMusicChannel(e.Ctx, e.ComponentInteraction); err != nil {
+		return e.CreateMessage(ui.CreateError(err.Error()))
+	}
 	channelID, err := c.PlayChannel(*e.GuildID(), e.User().ID)
 	if err != nil {
 		return e.CreateMessage(ui.CreateError(err.Error()))
@@ -346,6 +350,9 @@ func (c *commands) playFromMenu(e *handler.ComponentEvent, tracks []lavalink.Tra
 	}
 	if !canJoin {
 		return e.CreateMessage(ui.CreateError("I don't have permission to join or speak in the channel"))
+	}
+	if err = c.CheckMusicVoice(e.Ctx, *e.GuildID(), channelID); err != nil {
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
 	if !c.mayControl(e.Ctx, *e.GuildID(), e.Member()) {
 		return e.CreateMessage(c.proposeTracks(e.Ctx, e.ComponentInteraction, tracks, source))

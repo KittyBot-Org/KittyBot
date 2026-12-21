@@ -215,6 +215,8 @@ func (b *Bot) QueueTracks(ctx context.Context, guildID snowflake.ID, userID snow
 	}
 
 	player := b.Lavalink.Player(guildID)
+	// Before the first song starts, so its sponsors are skipped too.
+	b.applySponsorBlock(ctx, player.Node, guildID)
 	track, err := lavaqueue.AddQueueTracks(ctx, player.Node, guildID, queueTracks)
 	if err != nil {
 		return nil, err

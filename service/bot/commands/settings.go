@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -9,8 +10,10 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
 
+	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -47,6 +50,12 @@ func settingsPanel(settings dbsqlc.Guild, notice string, changed string) []disco
 		}
 		return discord.NewSuccessButton("Turn on", "/settings/toggle/"+column)
 	}
+	// labeledToggle names the setting, for a row of toggles under one text.
+	labeledToggle := func(label string, column string, enabled bool) discord.ButtonComponent {
+		button := toggle(column, enabled)
+		button.Label += " " + label
+		return button
+	}
 	message := func(title string, enabled bool, template string, enabledColumn string) discord.SectionComponent {
 		return discord.NewSection(discord.NewTextDisplay(fmt.Sprintf("**%s** · %s\n%s", title, onOff(enabled), quote(ui.Trim(template, messagePreview))))).
 			WithAccessory(toggle(enabledColumn, enabled))
@@ -72,6 +81,30 @@ func settingsPanel(settings dbsqlc.Guild, notice string, changed string) []disco
 		djRole = djRole.SetDefaultValues(id)
 	}
 
+	musicText := discord.NewChannelSelectMenu("/settings/channels/music_text_channel_ids", "Music commands work in every channel").
+		WithChannelTypes(discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildVoice, discord.ChannelTypeGuildStageVoice).
+		WithMinValues(0).
+		WithMaxValues(25)
+	if ids := storedIDs(settings.MusicTextChannelIds); len(ids) > 0 {
+		musicText = musicText.SetDefaultValues(ids...)
+	}
+	musicVoice := discord.NewChannelSelectMenu("/settings/channels/music_voice_channel_ids", "I play in every voice channel").
+		WithChannelTypes(discord.ChannelTypeGuildVoice, discord.ChannelTypeGuildStageVoice).
+		WithMinValues(0).
+		WithMaxValues(25)
+	if ids := storedIDs(settings.MusicVoiceChannelIds); len(ids) > 0 {
+		musicVoice = musicVoice.SetDefaultValues(ids...)
+	}
+	sponsorBlockOptions := make([]discord.StringSelectMenuOption, len(botwire.SponsorBlockCategories))
+	for i, category := range botwire.SponsorBlockCategories {
+		sponsorBlockOptions[i] = discord.NewStringSelectMenuOption(category.Label, category.Category).
+			WithDescription(category.Description).
+			WithDefault(slices.Contains(settings.SponsorblockCategories, category.Category))
+	}
+	sponsorBlock := discord.NewStringSelectMenu("/settings/sponsorblock", "SponsorBlock skips nothing", sponsorBlockOptions...).
+		WithMinValues(0).
+		WithMaxValues(len(sponsorBlockOptions))
+
 	group := func(group settingsGroup, description string, components ...discord.CollapsibleSubComponent) discord.CollapsibleItem {
 		return discord.NewCollapsibleItem(string(group), components...).
 			WithDescription(description).
@@ -96,17 +129,27 @@ func settingsPanel(settings dbsqlc.Guild, notice string, changed string) []disco
 					WithAccessory(toggle("role_saver_enabled", settings.RoleSaverEnabled)),
 			),
 			group(settingsMusic,
-				fmt.Sprintf("DJ mode %s · Votes %s · Autoplay %s · Voice channel status %s", onOff(settings.DjModeEnabled), onOff(settings.VotesEnabled), onOff(settings.AutoplayEnabled), onOff(settings.VoiceStatusEnabled)),
+				fmt.Sprintf("DJ mode %s · Votes %s · Autoplay %s · Voice status %s · SponsorBlock %s", onOff(settings.DjModeEnabled), onOff(settings.VotesEnabled), onOff(settings.AutoplayEnabled), onOff(settings.VoiceStatusEnabled), onOff(len(settings.SponsorblockCategories) > 0)),
 				discord.NewTextDisplay("**DJ role**\n-# Who approves what others do to the music while DJ mode is on"),
 				discord.NewActionRow(djRole),
-				discord.NewSection(discord.NewTextDisplay("**DJ mode** · "+onOff(settings.DjModeEnabled)+"\n-# While a DJ is in the voice channel, others propose what to do to the music and a DJ approves it")).
-					WithAccessory(toggle("dj_mode_enabled", settings.DjModeEnabled)),
-				discord.NewSection(discord.NewTextDisplay("**Votes** · "+onOff(settings.VotesEnabled)+"\n-# Without DJ mode, skipping, stopping and clearing songs others queued needs most of the listeners to agree")).
-					WithAccessory(toggle("votes_enabled", settings.VotesEnabled)),
-				discord.NewSection(discord.NewTextDisplay("**Autoplay** · "+onOff(settings.AutoplayEnabled)+"\n-# Whether the player starts with autoplay on, which queues similar songs when the queue runs out")).
-					WithAccessory(toggle("autoplay_enabled", settings.AutoplayEnabled)),
-				discord.NewSection(discord.NewTextDisplay("**Voice channel status** · "+onOff(settings.VoiceStatusEnabled)+"\n-# Shows the playing song as the voice channel's status. Needs the Set Voice Channel Status permission")).
-					WithAccessory(toggle("voice_status_enabled", settings.VoiceStatusEnabled)),
+				// One text and a row of toggles instead of a section each, since a message takes 40 components.
+				discord.NewTextDisplay(strings.Join([]string{
+					"**DJ mode** · " + onOff(settings.DjModeEnabled) + "\n-# While a DJ is in the voice channel, others propose what to do to the music and a DJ approves it",
+					"**Votes** · " + onOff(settings.VotesEnabled) + "\n-# Without DJ mode, skipping, stopping and clearing songs others queued needs most of the listeners to agree",
+					"**Autoplay** · " + onOff(settings.AutoplayEnabled) + "\n-# Whether the player starts with autoplay on, which queues similar songs when the queue runs out",
+					"**Voice channel status** · " + onOff(settings.VoiceStatusEnabled) + "\n-# Shows the playing song as the voice channel's status. Needs the Set Voice Channel Status permission",
+				}, "\n")),
+				discord.NewActionRow(
+					labeledToggle("DJ mode", "dj_mode_enabled", settings.DjModeEnabled),
+					labeledToggle("votes", "votes_enabled", settings.VotesEnabled),
+					labeledToggle("autoplay", "autoplay_enabled", settings.AutoplayEnabled),
+					labeledToggle("voice status", "voice_status_enabled", settings.VoiceStatusEnabled),
+				),
+				discord.NewTextDisplay("**Music channels**\n-# Music commands only work in the first channels, and I only join the second ones. Without any, every channel works. Members with Manage Server can use music commands anywhere"),
+				discord.NewActionRow(musicText),
+				discord.NewActionRow(musicVoice),
+				discord.NewTextDisplay("**SponsorBlock**\n-# Skips these parts of YouTube videos, as SponsorBlock users marked them"),
+				discord.NewActionRow(sponsorBlock),
 			),
 			group(settingsModeration,
 				"Reports "+reports,
@@ -139,6 +182,9 @@ var settingGroups = map[string]settingsGroup{
 	"voice_status_enabled":      settingsMusic,
 	"autoplay_enabled":          settingsMusic,
 	"votes_enabled":             settingsMusic,
+	"music_text_channel_ids":    settingsMusic,
+	"music_voice_channel_ids":   settingsMusic,
+	"sponsorblock_categories":   settingsMusic,
 	"moderation_log_channel_id": settingsModeration,
 }
 
@@ -168,6 +214,9 @@ var settingLabels = map[string]string{
 	"voice_status_enabled":      "Voice channel status",
 	"autoplay_enabled":          "Autoplay",
 	"votes_enabled":             "Votes",
+	"music_text_channel_ids":    "Music text channels",
+	"music_voice_channel_ids":   "Music voice channels",
+	"sponsorblock_categories":   "SponsorBlock",
 	"join_message":              "Join",
 	"leave_message":             "Leave",
 }
@@ -228,6 +277,53 @@ func (c *commands) OnSettingsChannel(e *handler.ComponentEvent) error {
 		notice = fmt.Sprintf("%s set to %s", settingLabels[column], discord.ChannelMention(data.Values[0]))
 	}
 	return c.updateSettingsPanel(e, column, channelID, notice)
+}
+
+// OnSettingsChannels sets the music channels, see bot.CheckMusicTextChannel and bot.CheckMusicVoice.
+func (c *commands) OnSettingsChannels(e *handler.ComponentEvent) error {
+	column := e.Vars["column"]
+	if column != "music_text_channel_ids" && column != "music_voice_channel_ids" {
+		return e.CreateMessage(ui.CreateError("Unknown setting"))
+	}
+	ids := []int64{}
+	if data, ok := e.Data.(discord.ChannelSelectMenuInteractionData); ok {
+		for _, id := range data.Values {
+			ids = append(ids, int64(id))
+		}
+	}
+	var notice string
+	switch {
+	case column == "music_text_channel_ids" && len(ids) == 0:
+		notice = "Music commands work in every channel again"
+	case column == "music_text_channel_ids":
+		notice = "Music commands only work in " + bot.MentionChannels(ids)
+	case len(ids) == 0:
+		notice = "I play in every voice channel again"
+	default:
+		notice = "I only play in " + bot.MentionChannels(ids)
+	}
+	return c.updateSettingsPanel(e, column, ids, notice)
+}
+
+// OnSettingsSponsorBlock sets what SponsorBlock skips, from the next song on.
+func (c *commands) OnSettingsSponsorBlock(e *handler.ComponentEvent) error {
+	categories := []string{}
+	if data, ok := e.Data.(discord.StringSelectMenuInteractionData); ok {
+		for _, category := range data.Values {
+			if botwire.IsSponsorBlockCategory(category) {
+				categories = append(categories, category)
+			}
+		}
+	}
+	notice := "SponsorBlock skips nothing now"
+	if len(categories) > 0 {
+		notice = fmt.Sprintf("SponsorBlock skips %d kinds of parts from the next song on", len(categories))
+	}
+	if err := c.updateSettingsPanel(e, "sponsorblock_categories", categories, notice); err != nil {
+		return err
+	}
+	c.SponsorBlockChanged(*e.GuildID())
+	return nil
 }
 
 func (c *commands) OnSettingsRole(e *handler.ComponentEvent) error {
@@ -316,6 +412,16 @@ func mentionRole(id snowflake.ID) string {
 		return "unset"
 	}
 	return discord.RoleMention(id)
+}
+
+func storedIDs(ids []int64) []snowflake.ID {
+	found := make([]snowflake.ID, 0, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			found = append(found, snowflake.ID(id))
+		}
+	}
+	return found
 }
 
 func storedID(id int64) snowflake.ID {

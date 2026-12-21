@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"context"
+
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgolink/v4/disgolink"
@@ -69,6 +71,25 @@ func (c *commands) OnHasPlayer(next handler.Handler) handler.Handler {
 		}
 		return next(e)
 	}
+}
+
+// musicChannelsOnly keeps music commands, buttons and menus to the guild's music text channels, when it has some.
+func (c *commands) musicChannelsOnly(next handler.Handler) handler.Handler {
+	return func(e *handler.InteractionEvent) error {
+		if err := c.checkMusicChannel(e.Ctx, e.Interaction); err != nil {
+			return e.Respond(discord.InteractionResponseTypeCreateMessage, onlyYou(ui.CreateError(err.Error())))
+		}
+		return next(e)
+	}
+}
+
+// checkMusicChannel says where music commands work when the interaction comes from another channel.
+func (c *commands) checkMusicChannel(ctx context.Context, interaction discord.Interaction) error {
+	guildID := interaction.GuildID()
+	if guildID == nil || interaction.Member() == nil {
+		return nil
+	}
+	return c.CheckMusicTextChannel(ctx, *guildID, interaction.Channel().ID(), interaction.Member().Permissions)
 }
 
 // ownMenusOnly keeps a member's playlist and liked songs menus theirs when they post them in the channel: the menus

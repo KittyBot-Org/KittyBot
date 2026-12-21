@@ -66,6 +66,30 @@ async function seek(value: number | undefined) {
   seeking.value = null;
 }
 
+// The playing song's chapters, with the one at the shown position, so it follows the slider while dragging.
+const chapters = computed(() => player.value?.chapters ?? []);
+const currentChapter = computed(() => {
+  for (let i = chapters.value.length - 1; i >= 0; i--) {
+    if (chapters.value[i]!.start <= shownPosition.value) {
+      return i;
+    }
+  }
+  return -1;
+});
+const chapterItems = computed(() =>
+  chapters.value.map((chapter, i) => ({
+    label: chapter.name || `Chapter ${i + 1}`,
+    suffix: formatDuration(chapter.start),
+    icon: i === currentChapter.value ? "i-lucide-play" : undefined,
+    onSelect: () => command("seek", { position: chapter.start }),
+  })),
+);
+// chapterMarks are where the chapters after the first start on the slider, in percent.
+const chapterMarks = computed(() => {
+  const length = track.value?.length ?? 0;
+  return length > 0 ? chapters.value.slice(1).map((chapter) => (chapter.start / length) * 100) : [];
+});
+
 const volume = ref<number | null>(null);
 const shownVolume = computed(() => volume.value ?? player.value?.volume ?? 100);
 async function setVolume(value: number | undefined) {
@@ -366,18 +390,38 @@ async function removeLiked(id: number) {
                 </div>
 
                 <div v-if="!track.is_stream" class="space-y-1">
-                  <USlider
-                    :model-value="shownPosition"
-                    :min="0"
-                    :max="track.length"
-                    :step="1000"
-                    :disabled="!inBotChannel || pending"
-                    size="sm"
-                    @update:model-value="(value) => (seeking = value ?? null)"
-                    @change="seek(seeking ?? undefined)"
-                  />
-                  <div class="flex justify-between text-xs tabular-nums text-muted">
+                  <div class="relative">
+                    <USlider
+                      :model-value="shownPosition"
+                      :min="0"
+                      :max="track.length"
+                      :step="1000"
+                      :disabled="!inBotChannel || pending"
+                      size="sm"
+                      @update:model-value="(value) => (seeking = value ?? null)"
+                      @change="seek(seeking ?? undefined)"
+                    />
+                    <!-- Gaps in the bar where chapters start. -->
+                    <span
+                      v-for="(mark, i) in chapterMarks"
+                      :key="i"
+                      class="pointer-events-none absolute top-1/2 h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 bg-default"
+                      :style="{ left: `${mark}%` }"
+                    />
+                  </div>
+                  <div class="flex items-center justify-between gap-3 text-xs tabular-nums text-muted">
                     <span>{{ formatDuration(shownPosition) }}</span>
+                    <UDropdownMenu v-if="chapters.length" :items="chapterItems" :disabled="!inBotChannel || pending" :content="{ align: 'center' }" :ui="{ content: 'max-h-80' }">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-list"
+                        class="min-w-0"
+                        :label="currentChapter >= 0 ? `${currentChapter + 1}/${chapters.length} · ${chapters[currentChapter]!.name}` : `${chapters.length} chapters`"
+                        :ui="{ label: 'truncate' }"
+                      />
+                    </UDropdownMenu>
                     <span>{{ formatDuration(track.length) }}</span>
                   </div>
                 </div>

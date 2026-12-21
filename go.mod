@@ -12,6 +12,7 @@ require (
 	github.com/disgoorg/lavasrc-plugin v1.0.1-0.20250427211544-8f821a5e8078
 	github.com/disgoorg/omit v1.0.0
 	github.com/disgoorg/snowflake/v2 v2.0.3
+	github.com/disgoorg/sponsorblock-plugin v1.0.1-0.20260312202743-8e2fd9183965
 	github.com/exaring/otelpgx v0.13.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.13.0
@@ -20,7 +21,6 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/topi314/gomigrate v0.0.0-20250604001904-f3f6e21ecfc9
 	github.com/topi314/tint v0.0.0-20240303212505-44dd4a1b4f7f
-	go.gopad.dev/fuzzysearch v0.0.0-20240526153819-c12185e04fe2
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp v1.47.0

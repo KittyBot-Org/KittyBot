@@ -8,6 +8,7 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/lavaqueue-plugin"
+	"github.com/disgoorg/sponsorblock-plugin"
 	"github.com/topi314/tint"
 )
 
@@ -64,6 +65,7 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 
 	case lavaqueue.QueueEndEvent:
 		slog.Info("queue end", slog.String("guild", e.GuildID().String()))
+		b.chapters.Delete(e.GuildID())
 		b.PlayerChanged(e.GuildID())
 		go b.runAutoplay(e.GuildID())
 
@@ -80,6 +82,10 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 		b.PlayerChanged(e.GuildID)
 
 	case *disgolink.PlayerTrackStuckEvent:
+		b.PlayerChanged(e.GuildID)
+
+	case *sponsorblock.ChaptersLoadedEvent:
+		b.onChaptersLoaded(e.Player, e.GuildID, e.Chapters)
 		b.PlayerChanged(e.GuildID)
 
 	case *disgolink.PlayerWebSocketClosedEvent:

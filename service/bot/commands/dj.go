@@ -124,6 +124,14 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			command.Action = botwire.ActionStop
 		case customID == "/player/shuffle":
 			command.Action = botwire.ActionQueueShuffle
+		case customID == "/player/chapter":
+			data, _ := i.Data.(discord.StringSelectMenuInteractionData)
+			start, err := chapterStart(data)
+			if err != nil {
+				return command, gateNone, nil
+			}
+			command.Action = botwire.ActionSeek
+			command.Position = start.Milliseconds()
 		case strings.HasPrefix(customID, "/queue/autoplay/"):
 			command.Action = botwire.ActionAutoplay
 			command.Enabled = !c.Autoplay(e.Ctx, guildID)

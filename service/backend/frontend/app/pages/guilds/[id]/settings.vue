@@ -29,7 +29,8 @@ const changes = computed(() => {
   }
   const diff: Partial<Settings> = {};
   for (const key of Object.keys(form.value) as (keyof Settings)[]) {
-    if (form.value[key] !== saved.value[key]) {
+    // Lists are new arrays once edited, so compare what is in them.
+    if (JSON.stringify(form.value[key]) !== JSON.stringify(saved.value[key])) {
       (diff as Record<string, unknown>)[key] = form.value[key];
     }
   }
@@ -51,6 +52,10 @@ function reset() {
 }
 
 const membersIntent = computed(() => data.value?.members_intent ?? true);
+
+const sponsorBlockItems = computed(() =>
+  (data.value?.sponsorblock_categories ?? []).map((c) => ({ label: c.label, value: c.category, description: c.description })),
+);
 
 const joinPlaceholders = [
   { key: "user", description: "Mentions the member", example: "@Kitty" },
@@ -98,6 +103,15 @@ const leavePlaceholders = [
           <USwitch v-model="form.votes_enabled" label="Votes" description="While DJ mode doesn't apply, skipping, stopping, clearing the queue and removing songs someone else queued needs more than half of the listeners to agree once three or more people listen. DJs and admins don't need a vote, and neither does skipping or removing your own songs." />
           <USwitch v-model="form.autoplay_enabled" label="Autoplay" description="When the queue runs out, keep the music going with songs like the last one. Anyone who controls the player can turn it off and on until the music stops, from the player or with /player autoplay." />
           <USwitch v-model="form.voice_status_enabled" label="Voice channel status" description="Show the playing song as the status of the voice channel. KittyBot needs the Set Voice Channel Status permission, and leaves a status someone else set alone." />
+          <UFormField label="Music text channels" description="Music commands, buttons and menus only work in these channels, voice channel chats included. Without any, they work everywhere. Members with Manage Server can use them anywhere.">
+            <ChannelMultiSelect v-model="form.music_text_channel_ids" :channels="channels" placeholder="Every channel" />
+          </UFormField>
+          <UFormField label="Music voice channels" description="KittyBot only joins these voice channels to play music. Without any, it joins every voice channel. This applies to everyone, and doesn't cut off music that already plays elsewhere.">
+            <ChannelMultiSelect v-model="form.music_voice_channel_ids" :channels="channels" :kinds="['voice']" placeholder="Every voice channel" />
+          </UFormField>
+          <UFormField label="SponsorBlock" description="Skips these parts of YouTube videos, as SponsorBlock users marked them. Changes apply from the next song on.">
+            <USelectMenu v-model="form.sponsorblock_categories" :items="sponsorBlockItems" value-key="value" multiple placeholder="Skips nothing" class="w-full" />
+          </UFormField>
         </div>
       </UCard>
 

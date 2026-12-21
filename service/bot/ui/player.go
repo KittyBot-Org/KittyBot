@@ -18,6 +18,8 @@ type Player struct {
 	Lyrics bool
 	// WebPlayer is the link to the server's player on the website, which gets a button when set.
 	WebPlayer string
+	// Extra is shown under the buttons, like the menu of the song's chapters.
+	Extra []discord.ContainerSubComponent
 }
 
 func (p Player) components() []discord.LayoutComponent {
@@ -39,11 +41,12 @@ func (p Player) components() []discord.LayoutComponent {
 		p.more(),
 	}
 
-	return []discord.LayoutComponent{Container(PrimaryColor,
+	components := []discord.ContainerSubComponent{
 		body,
 		discord.NewSmallSeparator(),
 		discord.NewActionRow(buttons...),
-	)}
+	}
+	return []discord.LayoutComponent{Container(PrimaryColor, append(components, p.Extra...)...)}
 }
 
 // more is the overflow menu with the player's less used actions, which keeps the controls in one row. Its groups are

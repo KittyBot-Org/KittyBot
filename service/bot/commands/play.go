@@ -36,6 +36,9 @@ func (c *commands) OnPlayerPlay(data discord.SlashCommandInteractionData, e *han
 	if !canJoin {
 		return e.CreateMessage(ui.CreateError("I don't have permission to join or speak in the channel"))
 	}
+	if err = c.CheckMusicVoice(e.Ctx, *e.GuildID(), channelID); err != nil {
+		return e.CreateMessage(ui.CreateError(err.Error()))
+	}
 
 	// Say so before deferring when they have to wait, so it doesn't show in the channel.
 	mayPlay := c.mayControl(e.Ctx, *e.GuildID(), e.Member())

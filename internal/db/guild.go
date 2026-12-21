@@ -48,6 +48,12 @@ func (d *DB) SetGuildColumn(ctx context.Context, guildID int64, column string, v
 		settings.AutoplayEnabled, err = boolValue(value)
 	case "votes_enabled":
 		settings.VotesEnabled, err = boolValue(value)
+	case "music_text_channel_ids":
+		settings.MusicTextChannelIds, err = sliceValue[int64](value)
+	case "music_voice_channel_ids":
+		settings.MusicVoiceChannelIds, err = sliceValue[int64](value)
+	case "sponsorblock_categories":
+		settings.SponsorblockCategories, err = sliceValue[string](value)
 	default:
 		return fmt.Errorf("unknown guild column %s", column)
 	}
@@ -68,6 +74,9 @@ func (d *DB) SetGuildColumn(ctx context.Context, guildID int64, column string, v
 		VoiceStatusEnabled:     settings.VoiceStatusEnabled,
 		AutoplayEnabled:        settings.AutoplayEnabled,
 		VotesEnabled:           settings.VotesEnabled,
+		MusicTextChannelIds:    settings.MusicTextChannelIds,
+		MusicVoiceChannelIds:   settings.MusicVoiceChannelIds,
+		SponsorblockCategories: settings.SponsorblockCategories,
 	})
 }
 
@@ -108,6 +117,18 @@ func stringValue(value any) (string, error) {
 		return "", fmt.Errorf("expected string, got %T", value)
 	}
 	return text, nil
+}
+
+// sliceValue is a list setting. A nil list is stored as an empty one, since the columns are NOT NULL.
+func sliceValue[T any](value any) ([]T, error) {
+	list, ok := value.([]T)
+	if !ok {
+		return nil, fmt.Errorf("expected %T, got %T", list, value)
+	}
+	if list == nil {
+		list = []T{}
+	}
+	return list, nil
 }
 
 func boolValue(value any) (bool, error) {

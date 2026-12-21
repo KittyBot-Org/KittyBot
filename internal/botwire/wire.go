@@ -279,6 +279,15 @@ type Player struct {
 	DJ *DJMode `json:"dj"`
 	// Votes are the votes running about the music, see ProposalVote.
 	Votes []Proposal `json:"votes"`
+	// Chapters are the chapters of the playing song, from YouTube. Empty when it has none.
+	Chapters []Chapter `json:"chapters"`
+}
+
+// Chapter is a part of a song with a name, from Start to End in milliseconds.
+type Chapter struct {
+	Name  string `json:"name"`
+	Start int64  `json:"start"`
+	End   int64  `json:"end"`
 }
 
 // DJMode is how the guild's DJ role works right now.
@@ -536,4 +545,33 @@ type Collection struct {
 	ArtworkURL string `json:"artwork_url,omitempty"`
 	// Tracks is how many songs it has, 0 when that isn't known.
 	Tracks int `json:"tracks,omitempty"`
+}
+
+// SponsorBlockCategory is a kind of part of YouTube videos SponsorBlock can skip, as the settings offer it.
+type SponsorBlockCategory struct {
+	Category    string `json:"category"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+// SponsorBlockCategories are the kinds of parts the settings offer, in the order they show them.
+var SponsorBlockCategories = []SponsorBlockCategory{
+	{"music_offtopic", "Non-music parts", "Talking and skits in music videos"},
+	{"sponsor", "Sponsors", "Paid promotion"},
+	{"selfpromo", "Self-promotion", "Merch, donations and shoutouts"},
+	{"interaction", "Interaction reminders", "Asking to like, subscribe or follow"},
+	{"intro", "Intros", "Intro animations and pauses"},
+	{"outro", "Outros", "Endcards and credits"},
+	{"preview", "Previews", "Recaps and previews of what comes"},
+	{"filler", "Filler", "Tangents and jokes that aren't needed"},
+}
+
+// IsSponsorBlockCategory reports whether the settings offer the category.
+func IsSponsorBlockCategory(category string) bool {
+	for _, c := range SponsorBlockCategories {
+		if c.Category == category {
+			return true
+		}
+	}
+	return false
 }

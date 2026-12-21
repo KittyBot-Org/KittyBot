@@ -230,6 +230,7 @@ func (b *Bot) onSettingsChanged(msg *nats.Msg) {
 	if settings, err := b.Database.GuildSettings(b.ctx, int64(changed.GuildID)); err == nil && !settings.VotesEnabled {
 		b.VotesChanged(changed.GuildID, false)
 	}
+	b.SponsorBlockChanged(changed.GuildID)
 	// The player shows whether autoplay is on, which follows the guild's default unless someone changed it.
 	b.PlayerChanged(changed.GuildID)
 }
@@ -323,10 +324,14 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	player := b.Lavalink.ExistingPlayer(guildID)
 	snapshot.DJ = b.djSnapshot(ctx, guildID, player != nil && player.Node != nil)
 	snapshot.Votes = b.voteSnapshot(guildID)
+	snapshot.Chapters = []botwire.Chapter{}
 	if player == nil || player.Node == nil {
 		return snapshot
 	}
 	snapshot.Active = true
+	if chapters := b.Chapters(player); chapters != nil {
+		snapshot.Chapters = chapters
+	}
 	snapshot.Autoplay = b.Autoplay(ctx, guildID)
 	snapshot.Paused = player.Paused
 	snapshot.Volume = player.Volume
@@ -444,6 +449,9 @@ func (b *Bot) remotePlay(ctx context.Context, command botwire.PlayerCommand) (st
 	}
 	if !canJoin {
 		return "", playerError(botwire.ErrorForbidden, "I don't have permission to join or speak in your voice channel")
+	}
+	if err = b.CheckMusicVoice(ctx, command.GuildID, channelID); err != nil {
+		return "", err
 	}
 
 	player := b.Lavalink.Player(command.GuildID)

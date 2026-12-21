@@ -50,7 +50,10 @@ func New(b *bot.Bot) handler.Router {
 	router.Use(cmds.ephemeralReplies)
 	router.Use(autoDefer)
 	router.Use(cmds.notifyPlayer)
-	router.SlashCommand("/play", cmds.OnPlayerPlay)
+	router.Group(func(r handler.Router) {
+		r.Use(cmds.musicChannelsOnly)
+		r.SlashCommand("/play", cmds.OnPlayerPlay)
+	})
 	router.Autocomplete("/play", cmds.OnPlayerPlayAutocomplete)
 	router.Route("/player", func(r handler.Router) {
 		// DJ mode can be turned off and on without a player.
@@ -60,6 +63,7 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/muted/{page}", cmds.OnMutedPage)
 		r.Component("/unmute/{page}", cmds.OnUnmuteSelect)
 		r.Group(func(r handler.Router) {
+			r.Use(cmds.musicChannelsOnly)
 			r.Use(cmds.OnHasPlayer)
 			r.Use(cmds.OnDJMode)
 			r.SlashCommand("/now-playing", cmds.OnPlayerNowPlaying)
@@ -87,6 +91,7 @@ func New(b *bot.Bot) handler.Router {
 			r.Component("/queue", cmds.OnPlayerQueueButton)
 			r.Component("/filters", cmds.OnPlayerFiltersButton)
 			r.Component("/lyrics", cmds.OnPlayerLyricsButton)
+			r.Component("/chapter", cmds.OnPlayerChapter)
 		})
 	})
 	// The approve and deny buttons of a proposal, which non-DJs make while DJ mode applies.
@@ -99,11 +104,13 @@ func New(b *bot.Bot) handler.Router {
 	router.Modal("/filter/save", cmds.OnFilterSaveModal)
 	// Looking at the filters is fine for everyone, changing them is up to the editor's buttons.
 	router.Group(func(r handler.Router) {
+		r.Use(cmds.musicChannelsOnly)
 		r.Use(cmds.OnHasPlayer)
 		r.SlashCommand("/filters", cmds.OnFilterEditor)
 	})
 	// The editor's buttons and menus. Their custom ids stay under /filter, so editors opened before /filters keep working.
 	router.Route("/filter", func(r handler.Router) {
+		r.Use(cmds.musicChannelsOnly)
 		r.Use(cmds.OnHasPlayer)
 		r.Use(cmds.OnDJMode)
 		r.Component("/edit/{edit}", cmds.OnFilterEdit)
@@ -111,6 +118,7 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/saved", cmds.OnFilterEdit)
 	})
 	router.Route("/queue", func(r handler.Router) {
+		r.Use(cmds.musicChannelsOnly)
 		r.Use(cmds.OnHasPlayer)
 		r.Use(cmds.OnDJMode)
 		// The queue and history menus of /player queue and /player history.
@@ -220,6 +228,8 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/edit/{column}", cmds.OnSettingsEdit)
 		r.Component("/channel/{column}", cmds.OnSettingsChannel)
 		r.Component("/role/{column}", cmds.OnSettingsRole)
+		r.Component("/channels/{column}", cmds.OnSettingsChannels)
+		r.Component("/sponsorblock", cmds.OnSettingsSponsorBlock)
 		r.Modal("/message/{column}", cmds.OnSettingsMessageModal)
 	})
 	router.SlashCommand("/about", cmds.OnBotAbout)

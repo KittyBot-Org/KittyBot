@@ -215,6 +215,12 @@ type settings struct {
 	AutoplayEnabled bool `json:"autoplay_enabled"`
 	// VotesEnabled makes skipping, stopping and the like a vote of the listeners while DJ mode doesn't apply.
 	VotesEnabled bool `json:"votes_enabled"`
+	// MusicTextChannelIDs are the channels music commands work in, MusicVoiceChannelIDs the voice channels the bot joins.
+	// Empty allows every channel.
+	MusicTextChannelIDs  []Snowflake `json:"music_text_channel_ids"`
+	MusicVoiceChannelIDs []Snowflake `json:"music_voice_channel_ids"`
+	// SponsorBlockCategories are the parts of YouTube videos the player skips. Empty skips nothing.
+	SponsorBlockCategories []string `json:"sponsorblock_categories"`
 }
 
 func newSettings(guild dbsqlc.Guild) settings {
@@ -231,7 +237,18 @@ func newSettings(guild dbsqlc.Guild) settings {
 		VoiceStatusEnabled:     guild.VoiceStatusEnabled,
 		AutoplayEnabled:        guild.AutoplayEnabled,
 		VotesEnabled:           guild.VotesEnabled,
+		MusicTextChannelIDs:    snowflakes(guild.MusicTextChannelIds),
+		MusicVoiceChannelIDs:   snowflakes(guild.MusicVoiceChannelIds),
+		SponsorBlockCategories: guild.SponsorblockCategories,
 	}
+}
+
+func snowflakes(ids []int64) []Snowflake {
+	list := make([]Snowflake, len(ids))
+	for i, id := range ids {
+		list[i] = Snowflake(id)
+	}
+	return list
 }
 
 func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request, guild dbsqlc.Guild) {
@@ -239,6 +256,8 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request, guild dbs
 		"settings": newSettings(guild),
 		// Join and leave messages and the role saver only work once Discord granted the Server Members intent.
 		"members_intent": s.hasMembersIntent(r.Context()),
+		// The parts of YouTube videos SponsorBlock can skip, for picking them.
+		"sponsorblock_categories": botwire.SponsorBlockCategories,
 	})
 }
 
@@ -254,18 +273,21 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, _ *se
 
 // settingsUpdate changes the settings that are set.
 type settingsUpdate struct {
-	AnnouncementChannelID  *Snowflake `json:"announcement_channel_id"`
-	JoinMessagesEnabled    *bool      `json:"join_messages_enabled"`
-	JoinMessage            *string    `json:"join_message"`
-	LeaveMessagesEnabled   *bool      `json:"leave_messages_enabled"`
-	LeaveMessage           *string    `json:"leave_message"`
-	DjRoleID               *Snowflake `json:"dj_role_id"`
-	RoleSaverEnabled       *bool      `json:"role_saver_enabled"`
-	ModerationLogChannelID *Snowflake `json:"moderation_log_channel_id"`
-	DJModeEnabled          *bool      `json:"dj_mode_enabled"`
-	VoiceStatusEnabled     *bool      `json:"voice_status_enabled"`
-	AutoplayEnabled        *bool      `json:"autoplay_enabled"`
-	VotesEnabled           *bool      `json:"votes_enabled"`
+	AnnouncementChannelID  *Snowflake   `json:"announcement_channel_id"`
+	JoinMessagesEnabled    *bool        `json:"join_messages_enabled"`
+	JoinMessage            *string      `json:"join_message"`
+	LeaveMessagesEnabled   *bool        `json:"leave_messages_enabled"`
+	LeaveMessage           *string      `json:"leave_message"`
+	DjRoleID               *Snowflake   `json:"dj_role_id"`
+	RoleSaverEnabled       *bool        `json:"role_saver_enabled"`
+	ModerationLogChannelID *Snowflake   `json:"moderation_log_channel_id"`
+	DJModeEnabled          *bool        `json:"dj_mode_enabled"`
+	VoiceStatusEnabled     *bool        `json:"voice_status_enabled"`
+	AutoplayEnabled        *bool        `json:"autoplay_enabled"`
+	VotesEnabled           *bool        `json:"votes_enabled"`
+	MusicTextChannelIDs    *[]Snowflake `json:"music_text_channel_ids"`
+	MusicVoiceChannelIDs   *[]Snowflake `json:"music_voice_channel_ids"`
+	SponsorBlockCategories *[]string    `json:"sponsorblock_categories"`
 }
 
 func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, current *session, _ login, guild guildAccess) {
@@ -286,6 +308,30 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 		if !s.isTextChannel(r, guild.ID, snowflake.ID(*channelID)) {
 			writeError(w, http.StatusBadRequest, "That channel isn't a text channel in this server")
 			return
+		}
+	}
+	for _, list := range []struct {
+		ids   *[]Snowflake
+		voice bool
+	}{{update.MusicTextChannelIDs, false}, {update.MusicVoiceChannelIDs, true}} {
+		if list.ids == nil || len(*list.ids) == 0 {
+			continue
+		}
+		if len(*list.ids) > maxMusicChannels {
+			writeError(w, http.StatusBadRequest, "Pick at most 25 music channels")
+			return
+		}
+		if !s.areMusicChannels(r, guild.ID, *list.ids, list.voice) {
+			writeError(w, http.StatusBadRequest, "Those music channels aren't all channels of the right kind in this server")
+			return
+		}
+	}
+	if update.SponsorBlockCategories != nil {
+		for _, category := range *update.SponsorBlockCategories {
+			if !botwire.IsSponsorBlockCategory(category) {
+				writeError(w, http.StatusBadRequest, "Unknown SponsorBlock category")
+				return
+			}
 		}
 	}
 	if update.DjRoleID != nil && *update.DjRoleID != 0 {
@@ -338,6 +384,15 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 	if update.VotesEnabled != nil {
 		stored.VotesEnabled = *update.VotesEnabled
 	}
+	if update.MusicTextChannelIDs != nil {
+		stored.MusicTextChannelIds = dbIDs(*update.MusicTextChannelIDs)
+	}
+	if update.MusicVoiceChannelIDs != nil {
+		stored.MusicVoiceChannelIds = dbIDs(*update.MusicVoiceChannelIDs)
+	}
+	if update.SponsorBlockCategories != nil {
+		stored.SponsorblockCategories = slices.Compact(slices.Sorted(slices.Values(*update.SponsorBlockCategories)))
+	}
 	if err = s.Database.UpdateGuild(r.Context(), dbsqlc.UpdateGuildParams{
 		ID:                     stored.ID,
 		AnnouncementChannelID:  stored.AnnouncementChannelID,
@@ -352,15 +407,54 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 		VoiceStatusEnabled:     stored.VoiceStatusEnabled,
 		AutoplayEnabled:        stored.AutoplayEnabled,
 		VotesEnabled:           stored.VotesEnabled,
+		MusicTextChannelIds:    stored.MusicTextChannelIds,
+		MusicVoiceChannelIds:   stored.MusicVoiceChannelIds,
+		SponsorblockCategories: stored.SponsorblockCategories,
 	}); err != nil {
 		slog.ErrorContext(r.Context(), "failed to save settings", tint.Err(err))
 		writeError(w, http.StatusInternalServerError, "Failed to save the settings")
 		return
 	}
-	// The bot shows or clears the voice status right away, and the player shows the autoplay default.
+	// The bot shows or clears the voice status right away, the player shows the autoplay default, and it skips what
+	// SponsorBlock now should from the next song on.
 	botwire.Publish(s.NATS, botwire.SubjectSettingsChanged, botwire.SettingsChanged{GuildID: guild.ID})
 	slog.InfoContext(r.Context(), "settings changed", slog.String("guild_id", guild.ID.String()), slog.String("user_id", current.UserID.String()))
 	s.writeSettings(w, r, stored)
+}
+
+// maxMusicChannels is how many channels each music channel list takes, like the channel menu of /settings.
+const maxMusicChannels = 25
+
+// dbIDs stores a list of channels, without duplicates.
+func dbIDs(ids []Snowflake) []int64 {
+	list := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if !slices.Contains(list, int64(id)) {
+			list = append(list, int64(id))
+		}
+	}
+	return list
+}
+
+// areMusicChannels reports whether the channels are all in the guild: voice channels for voice, otherwise channels with
+// a chat, which voice channels have too.
+func (s *Server) areMusicChannels(r *http.Request, guildID snowflake.ID, ids []Snowflake, voice bool) bool {
+	channels, err := s.Rest.GetGuildChannels(guildID, rest.WithCtx(r.Context()))
+	if err != nil {
+		return false
+	}
+	for _, id := range ids {
+		if !slices.ContainsFunc(channels, func(channel discord.GuildChannel) bool {
+			if channel.ID() != snowflake.ID(id) {
+				return false
+			}
+			isVoice := channel.Type() == discord.ChannelTypeGuildVoice || channel.Type() == discord.ChannelTypeGuildStageVoice
+			return isVoice || !voice && isMessageChannel(channel.Type())
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // isTextChannel reports whether the channel is one in the guild the bot can post messages to.

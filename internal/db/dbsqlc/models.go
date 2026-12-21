@@ -29,6 +29,9 @@ type Guild struct {
 	VoiceStatusEnabled     bool
 	AutoplayEnabled        bool
 	VotesEnabled           bool
+	MusicTextChannelIds    []int64
+	MusicVoiceChannelIds   []int64
+	SponsorblockCategories []string
 }
 
 type GuildTag struct {

@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/json"
 	"github.com/disgoorg/lavaqueue-plugin"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
@@ -202,15 +205,50 @@ var filterCommand = discord.SlashCommandCreate{
 }
 
 func (c *commands) OnPlayerNowPlaying(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	player := c.Lavalink.Player(*e.GuildID())
-	queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, *e.GuildID())
+	view, err := c.nowPlayingView(e.Ctx, *e.GuildID())
+	if errors.Is(err, errNothingPlaying) {
+		return e.CreateMessage(ui.CreateError(err.Error()))
+	}
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	return e.CreateMessage(c.createPlayer(*e.GuildID(), view))
+}
+
+// OnPlayerChapter jumps to the chapter picked in the menu of /player now-playing.
+func (c *commands) OnPlayerChapter(e *handler.ComponentEvent) error {
+	data, _ := e.Data.(discord.StringSelectMenuInteractionData)
+	start, err := chapterStart(data)
+	if err != nil {
+		return e.CreateMessage(ui.CreateError("That chapter doesn't exist"))
+	}
+	if err = c.Seek(e.Ctx, c.Lavalink.Player(*e.GuildID()), start); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to jump to the chapter", err))
+	}
+	view, err := c.nowPlayingView(e.Ctx, *e.GuildID())
+	if errors.Is(err, errNothingPlaying) {
+		return e.UpdateMessage(ui.Update(err.Error()))
+	}
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	return e.UpdateMessage(c.updatePlayer(*e.GuildID(), view))
+}
+
+// errNothingPlaying is what nowPlayingView says without a song.
+var errNothingPlaying = errors.New("There is no song playing right now.")
+
+// nowPlayingView shows the playing song with how far it is, its chapters, and how the player is set.
+func (c *commands) nowPlayingView(ctx context.Context, guildID snowflake.ID) (ui.Player, error) {
+	player := c.Lavalink.Player(guildID)
+	queue, err := lavaqueue.GetQueue(ctx, player.Node, guildID)
+	if err != nil {
+		return ui.Player{}, err
 	}
 
 	track := player.Track
 	if track == nil {
-		return e.CreateMessage(ui.CreateError("There is no song playing right now."))
+		return ui.Player{}, errNothingPlaying
 	}
 
 	view := nowPlaying(*track, player.Paused)
@@ -224,6 +262,11 @@ func (c *commands) OnPlayerNowPlaying(_ discord.SlashCommandInteractionData, e *
 		bar[p] = ui.Icon(ui.IconKnob)
 		content += fmt.Sprintf("\n`%s` %s `%s`", ui.FormatDuration(t1), strings.Join(bar[:], ""), ui.FormatDuration(t2))
 	}
+	if chapters := c.Chapters(player); len(chapters) > 0 {
+		current := bot.CurrentChapter(chapters, c.SongPosition(player))
+		content += "\n" + chapterLine(chapters, current)
+		view.Extra = append(view.Extra, chapterMenu(chapters, current))
+	}
 
 	loop := ""
 	switch queue.Mode {
@@ -233,16 +276,16 @@ func (c *commands) OnPlayerNowPlaying(_ discord.SlashCommandInteractionData, e *
 		loop = " · " + ui.Icon(ui.IconRepeat) + " Repeating the queue"
 	}
 	timeout := ""
-	if c.TimeoutOff(*e.GuildID()) {
+	if c.TimeoutOff(guildID) {
 		timeout = " · Timeout off"
 	}
-	if c.Autoplay(e.Ctx, *e.GuildID()) {
+	if c.Autoplay(ctx, guildID) {
 		timeout += " · Autoplay on"
 	}
 	content += fmt.Sprintf("\n-# "+ui.Icon(ui.IconVolume)+" %d%% · %d songs in queue%s%s", player.Volume, len(queue.Tracks), loop, timeout)
 
 	view.Content = content
-	return e.CreateMessage(c.createPlayer(*e.GuildID(), view))
+	return view, nil
 }
 
 func (c *commands) OnPlayerPause(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {

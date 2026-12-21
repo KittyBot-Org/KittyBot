@@ -131,11 +131,23 @@ export interface Settings {
   voice_status_enabled: boolean;
   autoplay_enabled: boolean;
   votes_enabled: boolean;
+  // The channels music commands work in, and the voice channels KittyBot joins. Empty allows every channel.
+  music_text_channel_ids: string[];
+  music_voice_channel_ids: string[];
+  // The parts of YouTube videos the player skips. Empty skips nothing.
+  sponsorblock_categories: string[];
+}
+
+export interface SponsorBlockCategory {
+  category: string;
+  label: string;
+  description: string;
 }
 
 export interface SettingsResponse {
   settings: Settings;
   members_intent: boolean;
+  sponsorblock_categories: SponsorBlockCategory[];
 }
 
 export interface Channel {
@@ -276,6 +288,8 @@ export interface Player {
   dj: DJMode | null;
   // votes are the votes running about the music: skipping and the like, while enough people listen.
   votes: Proposal[];
+  // chapters are the playing song's chapters, from YouTube. Empty when it has none.
+  chapters: Chapter[];
 }
 
 // Lyrics are a song's lyrics. Synced lyrics have lines with when each is sung, in milliseconds into the song.
@@ -507,4 +521,11 @@ export interface SharedPlaylist {
   query?: string;
   tracks_count: number;
   tracks?: PlaylistSong[];
+}
+
+// Chapter is a named part of a song, from start to end in milliseconds.
+export interface Chapter {
+  name: string;
+  start: number;
+  end: number;
 }

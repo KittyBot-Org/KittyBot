@@ -50,7 +50,10 @@ SELECT id,
        dj_mode_enabled,
        voice_status_enabled,
        autoplay_enabled,
-       votes_enabled
+       votes_enabled,
+       music_text_channel_ids,
+       music_voice_channel_ids,
+       sponsorblock_categories
 FROM guilds
 WHERE id = $1
 `
@@ -72,6 +75,9 @@ func (q *Queries) GetGuild(ctx context.Context, id int64) (Guild, error) {
 		&i.VoiceStatusEnabled,
 		&i.AutoplayEnabled,
 		&i.VotesEnabled,
+		&i.MusicTextChannelIds,
+		&i.MusicVoiceChannelIds,
+		&i.SponsorblockCategories,
 	)
 	return i, err
 }
@@ -138,7 +144,10 @@ SET announcement_channel_id = $2,
     dj_mode_enabled         = $10,
     voice_status_enabled    = $11,
     autoplay_enabled        = $12,
-    votes_enabled           = $13
+    votes_enabled           = $13,
+    music_text_channel_ids  = $14,
+    music_voice_channel_ids = $15,
+    sponsorblock_categories = $16
 WHERE id = $1
 `
 
@@ -156,6 +165,9 @@ type UpdateGuildParams struct {
 	VoiceStatusEnabled     bool
 	AutoplayEnabled        bool
 	VotesEnabled           bool
+	MusicTextChannelIds    []int64
+	MusicVoiceChannelIds   []int64
+	SponsorblockCategories []string
 }
 
 func (q *Queries) UpdateGuild(ctx context.Context, arg UpdateGuildParams) error {
@@ -173,6 +185,9 @@ func (q *Queries) UpdateGuild(ctx context.Context, arg UpdateGuildParams) error 
 		arg.VoiceStatusEnabled,
 		arg.AutoplayEnabled,
 		arg.VotesEnabled,
+		arg.MusicTextChannelIds,
+		arg.MusicVoiceChannelIds,
+		arg.SponsorblockCategories,
 	)
 	return err
 }

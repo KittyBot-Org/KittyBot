@@ -327,6 +327,7 @@ func (b *Bot) movePlayer(target *disgolink.Node, player *disgolink.Player, playi
 			player.Node, player.Voice = before, voice
 			return err
 		}
+		b.applySponsorBlock(ctx, target, player.GuildID)
 		return nil
 	}
 	rejoins := false
@@ -354,6 +355,8 @@ func (b *Bot) movePlayer(target *disgolink.Node, player *disgolink.Player, playi
 	if err == nil {
 		player.Track = track
 		b.moved(player, position)
+		// The node has the player only now. The song that moves keeps its sponsors, the next ones skip them.
+		b.applySponsorBlock(ctx, target, player.GuildID)
 		if queue, ok := b.queues.get(player.GuildID); ok {
 			if _, queueErr := lavaqueue.UpdateQueue(ctx, target, player.GuildID, queueUpdate(queue)); queueErr != nil {
 				// The song is worth more than its queue.

@@ -18,6 +18,7 @@ import (
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/lavaqueue-plugin"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/disgoorg/sponsorblock-plugin"
 	"github.com/topi314/tint"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
@@ -88,7 +89,7 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 	remote.bind(d)
 
 	lavalink := disgolink.New(d.ApplicationID,
-		disgolink.WithPlugins(lavaqueue.New(), nodeWatcher{b}),
+		disgolink.WithPlugins(lavaqueue.New(), sponsorblock.New(), nodeWatcher{b}),
 		disgolink.WithListenerFunc(b.OnLavalinkEvent),
 	)
 
@@ -178,6 +179,8 @@ type Bot struct {
 	autoplay sync.Map
 	// autoplayRan is when autoplay last queued songs in each guild.
 	autoplayRan sync.Map
+	// chapters are the chapters of each guild's playing song, see Chapters.
+	chapters sync.Map
 
 	// commands are the application commands the bot registers, which the website counts.
 	commands []discord.ApplicationCommandCreate

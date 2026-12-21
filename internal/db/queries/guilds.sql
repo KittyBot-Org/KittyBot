@@ -16,7 +16,10 @@ SELECT id,
        dj_mode_enabled,
        voice_status_enabled,
        autoplay_enabled,
-       votes_enabled
+       votes_enabled,
+       music_text_channel_ids,
+       music_voice_channel_ids,
+       sponsorblock_categories
 FROM guilds
 WHERE id = $1;
 
@@ -33,7 +36,10 @@ SET announcement_channel_id = $2,
     dj_mode_enabled         = $10,
     voice_status_enabled    = $11,
     autoplay_enabled        = $12,
-    votes_enabled           = $13
+    votes_enabled           = $13,
+    music_text_channel_ids  = $14,
+    music_voice_channel_ids = $15,
+    sponsorblock_categories = $16
 WHERE id = $1;
 
 -- name: DeleteMemberRoles :exec
