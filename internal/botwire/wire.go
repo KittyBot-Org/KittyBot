@@ -11,6 +11,7 @@ import (
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/lavasrc-plugin"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/disgoorg/sponsorblock-plugin"
 )
 
 const (
@@ -556,14 +557,14 @@ type SponsorBlockCategory struct {
 
 // SponsorBlockCategories are the kinds of parts the settings offer, in the order they show them.
 var SponsorBlockCategories = []SponsorBlockCategory{
-	{"music_offtopic", "Non-music parts", "Talking and skits in music videos"},
-	{"sponsor", "Sponsors", "Paid promotion"},
-	{"selfpromo", "Self-promotion", "Merch, donations and shoutouts"},
-	{"interaction", "Interaction reminders", "Asking to like, subscribe or follow"},
-	{"intro", "Intros", "Intro animations and pauses"},
-	{"outro", "Outros", "Endcards and credits"},
-	{"preview", "Previews", "Recaps and previews of what comes"},
-	{"filler", "Filler", "Tangents and jokes that aren't needed"},
+	{sponsorblock.SegmentCategoryMusicOfftopic, "Non-music parts", "Talking and skits in music videos"},
+	{sponsorblock.SegmentCategorySponsor, "Sponsors", "Paid promotion"},
+	{sponsorblock.SegmentCategorySelfpromo, "Self-promotion", "Merch, donations and shoutouts"},
+	{sponsorblock.SegmentCategoryInteraction, "Interaction reminders", "Asking to like, subscribe or follow"},
+	{sponsorblock.SegmentCategoryIntro, "Intros", "Intro animations and pauses"},
+	{sponsorblock.SegmentCategoryOutro, "Outros", "Endcards and credits"},
+	{sponsorblock.SegmentCategoryPreview, "Previews", "Recaps and previews of what comes"},
+	{sponsorblock.SegmentCategoryFiller, "Filler", "Tangents and jokes that aren't needed"},
 }
 
 // IsSponsorBlockCategory reports whether the settings offer the category.
