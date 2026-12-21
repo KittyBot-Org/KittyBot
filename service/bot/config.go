@@ -11,6 +11,7 @@ import (
 	"github.com/kittybot-org/kittybot/internal/log"
 	"github.com/kittybot-org/kittybot/internal/otel"
 	"github.com/kittybot-org/kittybot/internal/shards"
+	"github.com/kittybot-org/kittybot/internal/votelinks"
 )
 
 type Config struct {
@@ -69,17 +70,18 @@ type LinksConfig struct {
 	WebsiteURL    string `toml:"website_url"`
 	SupportInvite string `toml:"support_invite"`
 	PrivacyURL    string `toml:"privacy_url"`
-	VoteURL       string `toml:"vote_url"`
+	// VoteURLs are the bot lists' vote pages, /about shows a button for each.
+	VoteURLs []string `toml:"vote_urls"`
 	// GobinURL is the gobin server /hastebin uploads to, https://xgob.in when empty.
 	GobinURL string `toml:"gobin_url"`
 }
 
 func (c LinksConfig) String() string {
-	return fmt.Sprintf("\n  WebsiteURL: %s\n  SupportInvite: %s\n  PrivacyURL: %s\n  VoteURL: %s\n  GobinURL: %s\n",
+	return fmt.Sprintf("\n  WebsiteURL: %s\n  SupportInvite: %s\n  PrivacyURL: %s\n  VoteURLs: %v\n  GobinURL: %s\n",
 		c.WebsiteURL,
 		c.SupportInvite,
 		c.PrivacyURL,
-		c.VoteURL,
+		c.Votes(),
 		c.GobinURL,
 	)
 }
@@ -98,6 +100,11 @@ func (c BotListsConfig) String() string {
 		strings.Repeat("*", len(c.TopGG)),
 		strings.Repeat("*", len(c.DiscordBotListCom)),
 	)
+}
+
+// Votes are the vote pages, named after their bot list.
+func (c LinksConfig) Votes() []votelinks.Link {
+	return votelinks.Parse(c.VoteURLs)
 }
 
 type NodeConfig struct {

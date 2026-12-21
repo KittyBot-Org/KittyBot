@@ -8,6 +8,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 
+	"github.com/kittybot-org/kittybot/internal/votelinks"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
@@ -25,7 +26,8 @@ type about struct {
 	Started          time.Time
 	Latency          time.Duration
 	VoteExpiry       time.Time
-	Website, Vote    string
+	Votes            []votelinks.Link
+	Website          string
 	Privacy, Support string
 }
 
@@ -39,7 +41,7 @@ func (c *commands) OnBotAbout(_ discord.SlashCommandInteractionData, e *handler.
 		// How long the interaction took to get here, which is what a slow answer feels like.
 		Latency: time.Since(e.ID().Time()),
 		Website: c.Config.Links.WebsiteURL,
-		Vote:    c.Config.Links.VoteURL,
+		Votes:   c.Config.Links.Votes(),
 		Privacy: c.Config.Links.PrivacyURL,
 		Support: c.Config.Links.SupportInvite,
 	}
@@ -52,7 +54,8 @@ func (c *commands) OnBotAbout(_ discord.SlashCommandInteractionData, e *handler.
 	return e.CreateMessage(ui.CreateComponents(aboutView(info, time.Now())...))
 }
 
-// aboutView draws /about: the bot, how it runs, the user's vote, and a button for each link that is set.
+// aboutView draws /about: the bot, how it runs, the user's vote, a button for each link that is set, and below them one
+// to vote on each bot list.
 func aboutView(info about, now time.Time) []discord.LayoutComponent {
 	details := []string{
 		"## " + info.Name,
@@ -75,7 +78,6 @@ func aboutView(info about, now time.Time) []discord.LayoutComponent {
 	var links []discord.ActionRowSubComponent
 	for _, link := range []struct{ label, url string }{
 		{"Dashboard", info.Website},
-		{"Vote", info.Vote},
 		{"Privacy", info.Privacy},
 		{"Support", info.Support},
 	} {
@@ -83,8 +85,19 @@ func aboutView(info about, now time.Time) []discord.LayoutComponent {
 			links = append(links, discord.NewLinkButton(link.label, link.url))
 		}
 	}
+	// A row holds five buttons.
+	var votes []discord.ActionRowSubComponent
+	for _, vote := range info.Votes[:min(len(info.Votes), 5)] {
+		votes = append(votes, discord.NewLinkButton("Vote on "+vote.Name, vote.URL))
+	}
+	if len(links) > 0 || len(votes) > 0 {
+		components = append(components, discord.NewSmallSeparator())
+	}
 	if len(links) > 0 {
-		components = append(components, discord.NewSmallSeparator(), discord.NewActionRow(links...))
+		components = append(components, discord.NewActionRow(links...))
+	}
+	if len(votes) > 0 {
+		components = append(components, discord.NewActionRow(votes...))
 	}
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
 }

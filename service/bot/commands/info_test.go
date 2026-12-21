@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+
+	"github.com/kittybot-org/kittybot/internal/votelinks"
 )
 
 func TestAboutView(t *testing.T) {
@@ -15,7 +17,9 @@ func TestAboutView(t *testing.T) {
 		wantLinks int
 		wantVote  string
 	}{
-		"every link, voted":   {about{Website: "https://w", Vote: "https://v", Privacy: "https://p", Support: "https://s", VoteExpiry: now.Add(time.Hour)}, 4, "Your vote lasts until"},
+		"every link, voted": {about{Website: "https://w", Votes: []votelinks.Link{{Name: "top.gg", URL: "https://t"}, {Name: "discordbotlist.com", URL: "https://d"}},
+			Privacy: "https://p", Support: "https://s", VoteExpiry: now.Add(time.Hour)}, 5, "Your vote lasts until"},
+		"only votes":          {about{Votes: []votelinks.Link{{Name: "top.gg", URL: "https://t"}}}, 1, "You haven't voted"},
 		"no links, vote over": {about{VoteExpiry: now.Add(-time.Hour)}, 0, "You haven't voted"},
 	} {
 		t.Run(name, func(t *testing.T) {

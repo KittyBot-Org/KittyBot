@@ -39,7 +39,8 @@ ssl_mode = 'disable'
 website_url = 'https://kittybot.de'
 support_invite = 'https://discord.gg/sD3ABd5'
 privacy_url = 'https://kittybot.de/privacy'
-vote_url = 'https://top.gg/bot/0/vote'
+# The bot lists' vote pages, with a vote button for each.
+vote_urls = ['https://top.gg/bot/0/vote', 'https://discordbotlist.com/bots/0/upvote']
 gobin_url = 'https://xgob.in'
 
 # API tokens of the bot lists. The bot that syncs the commands globally uploads them to each bot list with a token.

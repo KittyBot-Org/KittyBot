@@ -55,13 +55,13 @@ const stats = computed(() =>
       </div>
     </UContainer>
 
-    <UContainer v-if="config?.support_invite || config?.vote_url" class="pb-20">
+    <UContainer v-if="config?.support_invite || config?.votes?.length" class="pb-20">
       <div class="flex flex-col items-center gap-4 rounded-xl border border-default bg-elevated/40 p-8 text-center">
         <h2 class="text-2xl font-semibold">Need help or have an idea?</h2>
         <p class="text-muted">Join the support server, or vote for KittyBot to help others find it.</p>
         <div class="flex flex-wrap justify-center gap-3">
           <UButton v-if="config?.support_invite" to="/support" external icon="i-simple-icons-discord" label="Support server" />
-          <UButton v-if="config?.vote_url" :to="config.vote_url" target="_blank" color="neutral" variant="subtle" icon="i-lucide-heart" label="Vote" />
+          <UButton v-for="vote in config?.votes ?? []" :key="vote.url" :to="vote.url" target="_blank" color="neutral" variant="subtle" icon="i-lucide-heart" :label="`Vote on ${vote.name}`" />
         </div>
       </div>
     </UContainer>

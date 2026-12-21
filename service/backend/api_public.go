@@ -53,7 +53,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"application_id": s.ApplicationID.String(),
 		"support_invite": s.Config.Links.SupportInvite,
-		"vote_url":       s.Config.Links.VoteURL,
+		"votes":          s.Config.Links.Votes(),
 		"source_url":     s.Config.Links.SourceURL,
 		"version":        s.Version,
 		"commit":         s.Commit,

@@ -10,6 +10,7 @@ import (
 	"github.com/kittybot-org/kittybot/internal/log"
 	"github.com/kittybot-org/kittybot/internal/logwebhook"
 	"github.com/kittybot-org/kittybot/internal/otel"
+	"github.com/kittybot-org/kittybot/internal/votelinks"
 )
 
 type Config struct {
@@ -92,17 +93,23 @@ type LinksConfig struct {
 	SupportInvite string `toml:"support_invite"`
 	// BotInviteURL overrides the invite link the backend builds from the application id.
 	BotInviteURL string `toml:"bot_invite_url"`
-	VoteURL      string `toml:"vote_url"`
-	SourceURL    string `toml:"source_url"`
+	// VoteURLs are the bot lists' vote pages, the website shows a button for each.
+	VoteURLs  []string `toml:"vote_urls"`
+	SourceURL string   `toml:"source_url"`
 }
 
 func (c LinksConfig) String() string {
-	return fmt.Sprintf("\n  SupportInvite: %s\n  BotInviteURL: %s\n  VoteURL: %s\n  SourceURL: %s\n",
+	return fmt.Sprintf("\n  SupportInvite: %s\n  BotInviteURL: %s\n  VoteURLs: %v\n  SourceURL: %s\n",
 		c.SupportInvite,
 		c.BotInviteURL,
-		c.VoteURL,
+		c.Votes(),
 		c.SourceURL,
 	)
+}
+
+// Votes are the vote pages, named after their bot list.
+func (c LinksConfig) Votes() []votelinks.Link {
+	return votelinks.Parse(c.VoteURLs)
 }
 
 type VotesConfig struct {

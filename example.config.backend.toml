@@ -42,7 +42,8 @@ ssl_mode = 'disable'
 support_invite = 'https://discord.gg/sD3ABd5'
 # Leave empty to build the invite link from the application id.
 bot_invite_url = ''
-vote_url = 'https://top.gg/bot/0/vote'
+# The bot lists' vote pages, with a vote button for each.
+vote_urls = ['https://top.gg/bot/0/vote', 'https://discordbotlist.com/bots/0/upvote']
 source_url = 'https://github.com/KittyBot-Org/KittyBot'
 
 # The secret of each bot list's vote webhook to /webhooks/votes/<name>. Bot lists without one are refused.
