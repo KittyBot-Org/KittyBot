@@ -4,6 +4,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgolink/v4/disgolink"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
@@ -68,4 +69,39 @@ func (c *commands) OnHasPlayer(next handler.Handler) handler.Handler {
 		}
 		return next(e)
 	}
+}
+
+// ownMenusOnly keeps a member's playlist and liked songs menus theirs when they post them in the channel: the menus
+// show the playlists and songs of whoever clicks, so someone else clicking would swap in their own. Others are told to
+// open their own instead. The Like button of the player isn't part of a menu, anyone can use it.
+func ownMenusOnly(command string) handler.Middleware {
+	return func(next handler.Handler) handler.Handler {
+		return func(e *handler.InteractionEvent) error {
+			if owner := menuOwner(e.Interaction); owner != 0 && owner != e.User().ID {
+				return e.Respond(discord.InteractionResponseTypeCreateMessage, onlyYou(ui.CreateError(
+					"This menu belongs to %s. Use %s to open your own.", discord.UserMention(owner), command,
+				)))
+			}
+			return next(e)
+		}
+	}
+}
+
+// menuOwner is the member who opened the menu a component or modal interaction comes from, or 0 when it isn't from a
+// menu, or the menu doesn't say who opened it.
+func menuOwner(interaction discord.Interaction) snowflake.ID {
+	var message *discord.Message
+	switch i := interaction.(type) {
+	case discord.ComponentInteraction:
+		if i.Data.CustomID() == "/liked-songs/add" {
+			return 0
+		}
+		message = &i.Message
+	case discord.ModalSubmitInteraction:
+		message = i.Message
+	}
+	if message == nil || message.InteractionMetadata == nil {
+		return 0
+	}
+	return message.InteractionMetadata.User.ID
 }

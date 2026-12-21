@@ -16,24 +16,24 @@ import (
 
 var Commands = []discord.ApplicationCommandCreate{
 	playCommand,
-	withEphemeral(playerCommand, "now-playing", "queue", "history"),
+	withEphemeral(playerCommand, "now-playing", "queue", "history", "muted"),
 	filterCommand,
 	withEphemeral(lyricsCommand),
-	playlistCommand,
-	likedSongsCommand,
+	withEphemeral(playlistCommand),
+	withEphemeral(likedSongsCommand),
 	withEphemeral(tagCommand),
-	tagsCommand,
+	withEphemeral(tagsCommand),
 	reportUserCommand,
 	reportMessageCommand,
 	reportUserAppCommand,
-	modCommand,
-	settingsCommand,
+	withEphemeral(modCommand),
+	withEphemeral(settingsCommand),
 	withEphemeral(aboutCommand),
 	withEphemeral(helpCommand),
 	withEphemeral(hastebinCommand),
 	uploadMessageCommand,
 	withEphemeral(translateCommand),
-	stealEmoteCommand,
+	withEphemeral(stealEmoteCommand),
 }
 
 type commands struct {
@@ -128,6 +128,7 @@ func New(b *bot.Bot) handler.Router {
 	router.SlashCommand("/playlist", cmds.OnPlaylistsList)
 	// The playlist menus of /playlist. Their custom ids stay under /playlists, so menus opened before /playlist keep working.
 	router.Route("/playlists", func(r handler.Router) {
+		r.Use(ownMenusOnly("/playlist"))
 		r.Component("/list/{page}", cmds.OnPlaylistsPage)
 		r.Component("/open", cmds.OnPlaylistOpen)
 		r.Component("/play-shared", cmds.OnPlaylistPlayShared)
@@ -145,6 +146,7 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/{playlist}/delete-yes", cmds.OnPlaylistDeleteYes)
 	})
 	router.Route("/liked-songs", func(r handler.Router) {
+		r.Use(ownMenusOnly("/liked-songs"))
 		r.SlashCommand("/", cmds.OnLikedSongsShow)
 		r.Component("/add", cmds.OnLikedSongsAddButton)
 

@@ -135,7 +135,7 @@ func (c *commands) OnModReports(data discord.SlashCommandInteractionData, e *han
 		if err != nil {
 			return e.CreateMessage(ui.CreateErr("Failed to load the reports", err))
 		}
-		return e.CreateMessage(ephemeral(ui.CreateList(list)))
+		return e.CreateMessage(ui.CreateList(list))
 	}
 	report, err := c.Moderation.Get(e.Ctx, *e.GuildID(), int64(reportID))
 	if err != nil {
@@ -143,7 +143,7 @@ func (c *commands) OnModReports(data discord.SlashCommandInteractionData, e *han
 	}
 	create := ui.CreateComponents(c.Moderation.Summary(e.Ctx, report)...)
 	create.AllowedMentions = &discord.AllowedMentions{}
-	return e.CreateMessage(ephemeral(create))
+	return e.CreateMessage(create)
 }
 
 func (c *commands) OnModDeleteReports(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -155,7 +155,7 @@ func (c *commands) OnModDeleteReports(data discord.SlashCommandInteractionData, 
 	if err := c.Moderation.Delete(e.Ctx, *e.GuildID(), reportID); err != nil {
 		return e.CreateMessage(reportError(err, "Failed to delete the report"))
 	}
-	return e.CreateMessage(ephemeral(ui.Createf("Deleted report `#%d`.", reportID)))
+	return e.CreateMessage(ui.Createf("Deleted report `#%d`.", reportID))
 }
 
 func (c *commands) deleteReportsOfUser(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -166,7 +166,7 @@ func (c *commands) deleteReportsOfUser(data discord.SlashCommandInteractionData,
 	}
 	create := ui.Createf("Deleted %d %s about %s.", count, plural(count, "report", "reports"), user.Mention())
 	create.AllowedMentions = &discord.AllowedMentions{}
-	return e.CreateMessage(ephemeral(create))
+	return e.CreateMessage(create)
 }
 
 func (c *commands) OnReportsAutocomplete(e *handler.AutocompleteEvent) error {
