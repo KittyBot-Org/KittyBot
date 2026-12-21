@@ -30,6 +30,7 @@ var Commands = []discord.ApplicationCommandCreate{
 	withEphemeral(aboutCommand),
 	withEphemeral(helpCommand),
 	withEphemeral(hastebinCommand),
+	uploadMessageCommand,
 	withEphemeral(translateCommand),
 	stealEmoteCommand,
 }
@@ -215,6 +216,7 @@ func New(b *bot.Bot) handler.Router {
 	router.Component("/bot/help", cmds.OnBotHelpSelect)
 	router.SlashCommand("/hastebin", cmds.OnHastebin)
 	router.Modal("/hastebin/{visibility}", cmds.OnHastebinModal)
+	router.MessageCommand("/Upload to hastebin", cmds.OnUploadMessage)
 	router.SlashCommand("/translate", cmds.OnTranslate)
 	router.Autocomplete("/translate", cmds.OnTranslateAutocomplete)
 

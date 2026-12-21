@@ -40,7 +40,7 @@ website_url = 'https://kittybot.de'
 support_invite = 'https://discord.gg/sD3ABd5'
 privacy_url = 'https://kittybot.de/privacy'
 vote_url = 'https://top.gg/bot/0/vote'
-hastebin_url = 'https://hastebin.com'
+gobin_url = 'https://xgob.in'
 
 # The Lavalink nodes, which play the music. Each needs the LavaQueue plugin. With several, new players go to the one with
 # the least to do, and when one goes offline its players move to another. Several bots can use the same nodes.
