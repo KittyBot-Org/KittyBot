@@ -85,11 +85,13 @@ type StatsRequest struct {
 
 type StatsResponse struct {
 	// Players counts the players that are playing a track.
-	Players  int       `json:"players"`
-	Commands int       `json:"commands"`
-	Version  string    `json:"version"`
-	Commit   string    `json:"commit"`
-	Started  time.Time `json:"started"`
+	Players int `json:"players"`
+	// VoiceConnections counts the voice channels the bot is in, playing or not.
+	VoiceConnections int       `json:"voice_connections"`
+	Commands         int       `json:"commands"`
+	Version          string    `json:"version"`
+	Commit           string    `json:"commit"`
+	Started          time.Time `json:"started"`
 	// Shards are the shards the bot handles, empty for all of them, and ShardCount how many there are, if it knows.
 	Shards     []int         `json:"shards,omitempty"`
 	ShardCount int           `json:"shard_count,omitempty"`
@@ -119,6 +121,7 @@ func MergeStats(responses []StatsResponse) Stats {
 	nodes := map[string]int{}
 	for _, response := range responses {
 		stats.Players += response.Players
+		stats.VoiceConnections += response.VoiceConnections
 		stats.Commands = max(stats.Commands, response.Commands)
 		stats.ShardCount = max(stats.ShardCount, response.ShardCount)
 		stats.Guilds = append(stats.Guilds, response.Guilds...)

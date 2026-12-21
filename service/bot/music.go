@@ -239,6 +239,16 @@ func Requester(track lavalink.Track) snowflake.ID {
 }
 
 // ActivePlayers counts the players that are playing a track.
+// VoiceConnections counts the voice channels the bot is in, playing or not.
+func (b *Bot) VoiceConnections() int {
+	count := 0
+	b.channels.Range(func(any, any) bool {
+		count++
+		return true
+	})
+	return count
+}
+
 func (b *Bot) ActivePlayers() int {
 	count := 0
 	for player := range b.Lavalink.Players() {

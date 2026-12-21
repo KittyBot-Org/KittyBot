@@ -206,6 +206,10 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 		return err
 	}
 	go b.checkAloneEverywhere()
+	// The bot with the first shard counts the guilds of all for the bot lists.
+	if b.Config.Bot.Shards.Has(0) {
+		go b.postStatsToBotLists()
+	}
 	return nil
 }
 

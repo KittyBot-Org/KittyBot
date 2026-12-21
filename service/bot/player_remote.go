@@ -85,13 +85,14 @@ func (b *Bot) startPlayerRemote() error {
 
 func (b *Bot) onStatsRequest(ctx context.Context, request botwire.StatsRequest) botwire.StatsResponse {
 	response := botwire.StatsResponse{
-		Players:    b.ActivePlayers(),
-		Commands:   len(b.commands),
-		Version:    b.Version,
-		Commit:     b.Commit,
-		Started:    b.Started,
-		Shards:     b.Config.Bot.Shards.IDs(),
-		ShardCount: b.Config.Bot.ShardCount,
+		Players:          b.ActivePlayers(),
+		VoiceConnections: b.VoiceConnections(),
+		Commands:         len(b.commands),
+		Version:          b.Version,
+		Commit:           b.Commit,
+		Started:          b.Started,
+		Shards:           b.Config.Bot.Shards.IDs(),
+		ShardCount:       b.Config.Bot.ShardCount,
 	}
 	response.Nodes = b.nodeStatuses(ctx, request)
 	if !request.Details {

@@ -43,7 +43,8 @@ privacy_url = 'https://kittybot.de/privacy'
 vote_urls = ['https://top.gg/bot/0/vote', 'https://discordbotlist.com/bots/0/upvote']
 gobin_url = 'https://xgob.in'
 
-# API tokens of the bot lists. The bot that syncs the commands globally uploads them to each bot list with a token.
+# API tokens of the bot lists, not the vote webhook secrets. The bot with shard 0 posts the server count to each bot list
+# with a token every 30 minutes, and uploads the commands when it syncs them globally.
 [bot_lists]
 # The project's API token from Integrations & API on top.gg.
 # top_gg = ''

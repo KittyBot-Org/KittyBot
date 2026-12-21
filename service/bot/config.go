@@ -20,7 +20,7 @@ type Config struct {
 	Bot      BotConfig   `toml:"bot"`
 	Database db.Config   `toml:"database"`
 	Links    LinksConfig `toml:"links"`
-	// BotLists are the API tokens of the bot lists the bot uploads its commands to.
+	// BotLists are the API tokens of the bot lists the bot posts its server count and commands to.
 	BotLists BotListsConfig `toml:"bot_lists"`
 	// LavalinkNodes play the music.
 	LavalinkNodes Nodes `toml:"lavalink_nodes"`
@@ -86,8 +86,8 @@ func (c LinksConfig) String() string {
 	)
 }
 
-// BotListsConfig holds the API tokens of the bot lists. The bot that registers the commands with Discord uploads them to
-// each bot list with a token, so the bot's page there lists them.
+// BotListsConfig holds the API tokens of the bot lists. The bot with the first shard posts the server count to each bot
+// list with a token, and uploads the commands when it registers them with Discord, so the bot's page there shows them.
 type BotListsConfig struct {
 	// TopGG is the project's API token from Integrations & API on top.gg.
 	TopGG string `toml:"top_gg"`
