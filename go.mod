@@ -12,7 +12,7 @@ require (
 	github.com/disgoorg/lavasrc-plugin v1.0.1-0.20250427211544-8f821a5e8078
 	github.com/disgoorg/omit v1.0.0
 	github.com/disgoorg/snowflake/v2 v2.0.3
-	github.com/disgoorg/sponsorblock-plugin v1.0.1-0.20260312202743-8e2fd9183965
+	github.com/disgoorg/sponsorblock-plugin v1.0.1-0.20261221202958-9f5c86b0910b
 	github.com/exaring/otelpgx v0.13.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.13.0

@@ -290,6 +290,8 @@ export interface Player {
   votes: Proposal[];
   // chapters are the playing song's chapters, from YouTube. Empty when it has none.
   chapters: Chapter[];
+  // chapters_failed is true when the playing song's chapters couldn't be loaded, so it isn't known whether it has any.
+  chapters_failed: boolean;
 }
 
 // Lyrics are a song's lyrics. Synced lyrics have lines with when each is sung, in milliseconds into the song.

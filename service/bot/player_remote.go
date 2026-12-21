@@ -332,6 +332,7 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	if chapters := b.Chapters(player); chapters != nil {
 		snapshot.Chapters = chapters
 	}
+	snapshot.ChaptersFailed = b.ChaptersFailed(player)
 	snapshot.Autoplay = b.Autoplay(ctx, guildID)
 	snapshot.Paused = player.Paused
 	snapshot.Volume = player.Volume

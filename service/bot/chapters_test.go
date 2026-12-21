@@ -40,3 +40,23 @@ func TestChaptersFollowTheSong(t *testing.T) {
 		t.Errorf("the next song got the chapters of the one before: %+v", got)
 	}
 }
+
+func TestChaptersFailedFollowTheSong(t *testing.T) {
+	b := &Bot{}
+	player := &disgolink.Player{GuildID: 1, Track: &lavalink.Track{Encoded: "a"}}
+	if b.ChaptersFailed(player) {
+		t.Fatal("failed before anything loaded")
+	}
+	b.onChaptersLoadFailed(player, 1, "boom")
+	if !b.ChaptersFailed(player) || b.Chapters(player) != nil {
+		t.Fatal("the failure isn't kept for the playing song")
+	}
+	player.Track = &lavalink.Track{Encoded: "b"}
+	if b.ChaptersFailed(player) {
+		t.Error("the next song got the failure of the one before")
+	}
+	b.onChaptersLoaded(player, 1, nil)
+	if b.ChaptersFailed(player) {
+		t.Error("loaded chapters still count as failed")
+	}
+}

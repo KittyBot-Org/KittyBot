@@ -88,6 +88,10 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 		b.onChaptersLoaded(e.Player, e.GuildID, e.Chapters)
 		b.PlayerChanged(e.GuildID)
 
+	case *sponsorblock.ChaptersLoadFailedEvent:
+		b.onChaptersLoadFailed(e.Player, e.GuildID, e.Message)
+		b.PlayerChanged(e.GuildID)
+
 	case *disgolink.PlayerWebSocketClosedEvent:
 		go b.onVoiceClosed(e.GuildID, int(e.Code))
 		b.PlayerChanged(e.GuildID)

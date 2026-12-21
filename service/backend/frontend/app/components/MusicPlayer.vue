@@ -422,6 +422,12 @@ async function removeLiked(id: number) {
                         :ui="{ label: 'truncate' }"
                       />
                     </UDropdownMenu>
+                    <UTooltip v-else-if="player?.chapters_failed" text="This song may have chapters, but they couldn't be loaded">
+                      <span class="flex min-w-0 items-center gap-1 text-dimmed">
+                        <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0" />
+                        <span class="truncate">Couldn't load the chapters</span>
+                      </span>
+                    </UTooltip>
                     <span>{{ formatDuration(track.length) }}</span>
                   </div>
                 </div>

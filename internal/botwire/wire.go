@@ -282,6 +282,8 @@ type Player struct {
 	Votes []Proposal `json:"votes"`
 	// Chapters are the chapters of the playing song, from YouTube. Empty when it has none.
 	Chapters []Chapter `json:"chapters"`
+	// ChaptersFailed is true when the playing song's chapters couldn't be loaded, so it isn't known whether it has any.
+	ChaptersFailed bool `json:"chapters_failed"`
 }
 
 // Chapter is a part of a song with a name, from Start to End in milliseconds.

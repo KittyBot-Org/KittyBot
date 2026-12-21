@@ -27,6 +27,8 @@ github.com/disgoorg/snowflake/v2 v2.0.3 h1:3B+PpFjr7j4ad7oeJu4RlQ+nYOTadsKapJIzg
 github.com/disgoorg/snowflake/v2 v2.0.3/go.mod h1:W6r7NUA7DwfZLwr00km6G4UnZ0zcoLBRufhkFWgAc4c=
 github.com/disgoorg/sponsorblock-plugin v1.0.1-0.20260312202743-8e2fd9183965 h1:nAhd51BV+sQso9MTN52+uekuC51N7b7EqTMr2FtHpfs=
 github.com/disgoorg/sponsorblock-plugin v1.0.1-0.20260312202743-8e2fd9183965/go.mod h1:Lq2tek/FM1fontBqaoB2O1bmoXshkObLACkVwNUkwYQ=
+github.com/disgoorg/sponsorblock-plugin v1.0.1-0.20261221202958-9f5c86b0910b h1:89a7GCyqpEztMEvQOQPKM5XucqJ5CmcLyOZSFKjVlYk=
+github.com/disgoorg/sponsorblock-plugin v1.0.1-0.20261221202958-9f5c86b0910b/go.mod h1:Lq2tek/FM1fontBqaoB2O1bmoXshkObLACkVwNUkwYQ=
 github.com/exaring/otelpgx v0.13.0 h1:Vi0I2GWRS3nnVzgr73L/XbSLqthR0h6A1rm4Wt3W4aA=
 github.com/exaring/otelpgx v0.13.0/go.mod h1:3OojrUKhhy3lTbYIMBijP3YjMey/jo14eHAW5cXcUdk=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=

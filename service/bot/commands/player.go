@@ -266,6 +266,8 @@ func (c *commands) nowPlayingView(ctx context.Context, guildID snowflake.ID) (ui
 		current := bot.CurrentChapter(chapters, c.SongPosition(player))
 		content += "\n" + chapterLine(chapters, current)
 		view.Extra = append(view.Extra, chapterMenu(chapters, current))
+	} else if c.ChaptersFailed(player) {
+		content += "\n-# Couldn't load the chapters"
 	}
 
 	loop := ""
