@@ -183,6 +183,10 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 		if err := handler.SyncCommands(b.Discord, commands, b.Config.Bot.GuildIDs); err != nil {
 			slog.Error("failed to sync commands", tint.Err(err))
 		}
+		// Commands registered only in some guilds are a test, which the bot lists shouldn't show.
+		if len(b.Config.Bot.GuildIDs) == 0 {
+			b.uploadCommandsToBotLists(commands)
+		}
 	}
 
 	// The messages and buttons use the application emojis, so the bot can't run without them. Every bot looks them up,

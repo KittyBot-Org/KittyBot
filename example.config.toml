@@ -42,6 +42,13 @@ privacy_url = 'https://kittybot.de/privacy'
 vote_url = 'https://top.gg/bot/0/vote'
 gobin_url = 'https://xgob.in'
 
+# API tokens of the bot lists. The bot that syncs the commands globally uploads them to each bot list with a token.
+[bot_lists]
+# The project's API token from Integrations & API on top.gg.
+# top_gg = ''
+# The bot's API token on discordbotlist.com.
+# discord_bot_list_com = ''
+
 # The Lavalink nodes, which play the music. Each needs the LavaQueue plugin. With several, new players go to the one with
 # the least to do, and when one goes offline its players move to another. Several bots can use the same nodes.
 [[lavalink_nodes]]

@@ -19,17 +19,20 @@ type Config struct {
 	Bot      BotConfig   `toml:"bot"`
 	Database db.Config   `toml:"database"`
 	Links    LinksConfig `toml:"links"`
+	// BotLists are the API tokens of the bot lists the bot uploads its commands to.
+	BotLists BotListsConfig `toml:"bot_lists"`
 	// LavalinkNodes play the music.
 	LavalinkNodes Nodes `toml:"lavalink_nodes"`
 }
 
 func (c Config) String() string {
-	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Bot: %s\n Database: %s\n Links: %s\n LavalinkNodes: %s\n",
+	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Bot: %s\n Database: %s\n Links: %s\n BotLists: %s\n LavalinkNodes: %s\n",
 		c.Log,
 		c.Otel,
 		c.Bot,
 		c.Database,
 		c.Links,
+		c.BotLists,
 		c.LavalinkNodes,
 	)
 }
@@ -78,6 +81,22 @@ func (c LinksConfig) String() string {
 		c.PrivacyURL,
 		c.VoteURL,
 		c.GobinURL,
+	)
+}
+
+// BotListsConfig holds the API tokens of the bot lists. The bot that registers the commands with Discord uploads them to
+// each bot list with a token, so the bot's page there lists them.
+type BotListsConfig struct {
+	// TopGG is the project's API token from Integrations & API on top.gg.
+	TopGG string `toml:"top_gg"`
+	// DiscordBotListCom is the bot's API token on discordbotlist.com.
+	DiscordBotListCom string `toml:"discord_bot_list_com"`
+}
+
+func (c BotListsConfig) String() string {
+	return fmt.Sprintf("\n  TopGG: %s\n  DiscordBotListCom: %s\n",
+		strings.Repeat("*", len(c.TopGG)),
+		strings.Repeat("*", len(c.DiscordBotListCom)),
 	)
 }
 
