@@ -40,3 +40,25 @@ func TestLyricsSource(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveLyricsText(t *testing.T) {
+	var lines []botwire.LyricsLine
+	for _, line := range []string{"one", "two", "", "four", "five", "six", "seven", "eight"} {
+		lines = append(lines, botwire.LyricsLine{Line: line})
+	}
+	tests := []struct {
+		current int
+		want    string
+	}{
+		// Before the first line a note stands in for it.
+		{-1, "### ♪\none\ntwo\n♪\nfour"},
+		{0, "### one\ntwo\n♪\nfour\nfive"},
+		{3, "-# two\n-# ♪\n### four\nfive\nsix\nseven\neight"},
+		{7, "-# six\n-# seven\n### eight"},
+	}
+	for _, tt := range tests {
+		if got := liveLyricsText(lines, tt.current); got != tt.want {
+			t.Errorf("line %d: got %q, want %q", tt.current, got, tt.want)
+		}
+	}
+}

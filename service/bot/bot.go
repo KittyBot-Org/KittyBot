@@ -172,6 +172,8 @@ type Bot struct {
 	timeoutOff sync.Map
 	// lyrics are the songs' lyrics by encoded track, which the player and website ask for again and again.
 	lyrics *ttlcache.Cache[string, *botwire.Lyrics]
+	// liveLyrics are the lyrics replies following the song, by guild and user, see FollowLyrics.
+	liveLyrics sync.Map
 	// autoplay are the guilds whose player has autoplay on or off unlike the guild's default, see Autoplay.
 	autoplay sync.Map
 	// autoplayRan is when autoplay last queued songs in each guild.

@@ -15,7 +15,8 @@ import (
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
-// Discord shows the lyrics as one message. The website's player follows synced lyrics along with the song.
+// Discord shows the lyrics as one message. Synced lyrics of the playing song follow it there for a while, like on the
+// website's player: the message shows the lines around the one being sung.
 
 var lyricsCommand = discord.SlashCommandCreate{
 	Name:        "lyrics",
@@ -31,6 +32,12 @@ var lyricsCommand = discord.SlashCommandCreate{
 // maxLyricsLength keeps the lyrics with the rest of the message under Discord's 4000 characters of text.
 const maxLyricsLength = 3500
 
+// liveLinesBefore and liveLinesAfter are how many lines a message following the song shows around the one being sung.
+const (
+	liveLinesBefore = 2
+	liveLinesAfter  = 4
+)
+
 func (c *commands) OnLyrics(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	guildID := e.GuildID()
 	track, err := c.lyricsTrack(e.Ctx, guildID, strings.TrimSpace(data.String("song")))
@@ -41,7 +48,9 @@ func (c *commands) OnLyrics(data discord.SlashCommandInteractionData, e *handler
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get the lyrics", err))
 	}
-	return e.CreateMessage(ui.CreateComponents(c.lyricsMessage(guildID, track, lyrics)...))
+	return c.replyLyrics(e.User().ID, e.Token(), guildID, track, lyrics, func(message discord.MessageCreate) error {
+		return e.CreateMessage(message)
+	})
 }
 
 // OnPlayerLyricsButton shows the playing song's lyrics to whoever clicked, so the channel isn't filled with them.
@@ -54,7 +63,29 @@ func (c *commands) OnPlayerLyricsButton(e *handler.ComponentEvent) error {
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get the lyrics", err))
 	}
-	return e.CreateMessage(onlyYou(ui.CreateComponents(c.lyricsMessage(e.GuildID(), track, lyrics)...)))
+	return c.replyLyrics(e.User().ID, e.Token(), e.GuildID(), track, lyrics, func(message discord.MessageCreate) error {
+		return e.CreateMessage(onlyYou(message))
+	})
+}
+
+// replyLyrics replies with track's lyrics. When they're synced and the song is playing, the reply follows it.
+func (c *commands) replyLyrics(userID snowflake.ID, token string, guildID *snowflake.ID, track lavalink.Track, lyrics *botwire.Lyrics, reply func(discord.MessageCreate) error) error {
+	still := c.lyricsMessage(guildID, track, lyrics, nil)
+	if guildID == nil || lyrics == nil {
+		return reply(ui.CreateComponents(still...))
+	}
+	line, ok := c.LiveLyricsLine(*guildID, track.Encoded, lyrics.Lines)
+	if !ok {
+		return reply(ui.CreateComponents(still...))
+	}
+	if err := reply(ui.CreateComponents(c.lyricsMessage(guildID, track, lyrics, &line)...)); err != nil {
+		return err
+	}
+	live := func(line int) discord.MessageUpdate {
+		return ui.UpdateComponents(c.lyricsMessage(guildID, track, lyrics, &line)...)
+	}
+	c.FollowLyrics(*guildID, userID, token, track.Encoded, lyrics.Lines, line, live, ui.UpdateComponents(still...))
+	return nil
 }
 
 // lyricsTrack is the song to show the lyrics of: the one song finds, or the guild's playing song.
@@ -83,8 +114,9 @@ func (c *commands) lyricsTrack(ctx context.Context, guildID *snowflake.ID, song 
 	return tracks[0], nil
 }
 
-// lyricsMessage shows track's lyrics, or that there are none.
-func (c *commands) lyricsMessage(guildID *snowflake.ID, track lavalink.Track, lyrics *botwire.Lyrics) []discord.LayoutComponent {
+// lyricsMessage shows track's lyrics, or that there are none. live is the line being sung when the message follows the
+// song, which shows the lines around it; nil shows all the lyrics.
+func (c *commands) lyricsMessage(guildID *snowflake.ID, track lavalink.Track, lyrics *botwire.Lyrics, live *int) []discord.LayoutComponent {
 	title := "### Lyrics · " + ui.Trim(track.Info.Title, 100) + "\n" + ui.Trim(track.Info.Author, 100)
 	var header discord.ContainerSubComponent = discord.NewTextDisplay(title)
 	if artwork := ui.TrackArtwork(track); artwork != "" {
@@ -102,10 +134,16 @@ func (c *commands) lyricsMessage(guildID *snowflake.ID, track lavalink.Track, ly
 	}
 
 	text, cut := lyricsText(lyrics.Text)
+	if live != nil {
+		text, cut = liveLyricsText(lyrics.Lines, *live), false
+	}
 	components = append(components, discord.NewTextDisplay(text))
 	var footer []string
 	if source := lyricsSource(lyrics); source != "" {
 		footer = append(footer, "Lyrics from "+source)
+	}
+	if live != nil {
+		footer = append(footer, "following the song")
 	}
 	if cut {
 		footer = append(footer, "cut short, the full lyrics are on the web player")
@@ -122,6 +160,30 @@ func (c *commands) lyricsMessage(guildID *snowflake.ID, track lavalink.Track, ly
 		components = append(components, discord.NewActionRow(discord.NewLinkButton(label, webPlayer+"?lyrics")))
 	}
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
+}
+
+// liveLyricsText shows the lines around the one being sung, current, which stands out. Before the first line a note
+// stands in for it.
+func liveLyricsText(lines []botwire.LyricsLine, current int) string {
+	var text []string
+	if current < 0 {
+		text = append(text, "### ♪")
+	}
+	for i := max(current-liveLinesBefore, 0); i < len(lines) && i <= current+liveLinesAfter; i++ {
+		line := strings.TrimSpace(lines[i].Line)
+		if line == "" {
+			line = "♪"
+		}
+		switch {
+		case i < current:
+			text = append(text, "-# "+line)
+		case i == current:
+			text = append(text, "### "+line)
+		default:
+			text = append(text, line)
+		}
+	}
+	return strings.Join(text, "\n")
 }
 
 // lyricsText fits the lyrics into a message, cut at a line when they're too long.
