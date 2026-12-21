@@ -25,6 +25,11 @@ func (b *Bot) PlayChannel(guildID snowflake.ID, userID snowflake.ID) (snowflake.
 	return playChannel(b.voiceChannel(guildID, b.Discord.ApplicationID), b.voiceChannel(guildID, userID))
 }
 
+// InVoice is whether the bot is in a voice channel of the guild, with or without a player.
+func (b *Bot) InVoice(guildID snowflake.ID) bool {
+	return b.voiceChannel(guildID, b.Discord.ApplicationID) != nil
+}
+
 // voiceChannel is the voice channel the user is in, nil when they are in none.
 func (b *Bot) voiceChannel(guildID snowflake.ID, userID snowflake.ID) *snowflake.ID {
 	voiceState, ok := b.Discord.Caches.VoiceState(guildID, userID)

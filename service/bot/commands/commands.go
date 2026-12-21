@@ -16,9 +16,8 @@ import (
 
 var Commands = []discord.ApplicationCommandCreate{
 	playCommand,
-	withEphemeral(playerCommand, "status"),
+	withEphemeral(playerCommand, "now-playing", "queue", "history"),
 	filterCommand,
-	withEphemeral(queueCommand, "show", "history"),
 	playlistsCommand,
 	likedSongsCommand,
 	withEphemeral(tagCommand),
@@ -60,7 +59,9 @@ func New(b *bot.Bot) handler.Router {
 		r.Group(func(r handler.Router) {
 			r.Use(cmds.OnHasPlayer)
 			r.Use(cmds.OnDJMode)
-			r.SlashCommand("/status", cmds.OnPlayerStatus)
+			r.SlashCommand("/now-playing", cmds.OnPlayerNowPlaying)
+			r.SlashCommand("/queue", cmds.OnQueueShow)
+			r.SlashCommand("/history", cmds.OnHistoryShow)
 			r.SlashCommand("/pause", cmds.OnPlayerPause)
 			r.SlashCommand("/resume", cmds.OnPlayerResume)
 			r.SlashCommand("/stop", cmds.OnPlayerStop)
@@ -89,38 +90,23 @@ func New(b *bot.Bot) handler.Router {
 	// Saving the filters changes nothing about the music, so DJ mode doesn't matter.
 	router.Component("/filter/save", cmds.OnFilterSave)
 	router.Modal("/filter/save", cmds.OnFilterSaveModal)
+	// Looking at the filters is fine for everyone, changing them is up to the editor's buttons.
+	router.Group(func(r handler.Router) {
+		r.Use(cmds.OnHasPlayer)
+		r.SlashCommand("/filters", cmds.OnFilterEditor)
+	})
+	// The editor's buttons and menus. Their custom ids stay under /filter, so editors opened before /filters keep working.
 	router.Route("/filter", func(r handler.Router) {
 		r.Use(cmds.OnHasPlayer)
 		r.Use(cmds.OnDJMode)
-		r.SlashCommand("/editor", cmds.OnFilterEditor)
 		r.Component("/edit/{edit}", cmds.OnFilterEdit)
 		r.Component("/preset", cmds.OnFilterEdit)
 		r.Component("/saved", cmds.OnFilterEdit)
-		r.SlashCommand("/bass-boost", cmds.OnPlayerBassBoost)
-		r.SlashCommand("/equalizer", cmds.OnFilterEqualizer)
-		r.SlashCommand("/karaoke", cmds.OnFilterKaraoke)
-		r.SlashCommand("/timescale", cmds.OnFilterTimescale)
-		r.SlashCommand("/tremolo", cmds.OnFilterTremolo)
-		r.SlashCommand("/vibrato", cmds.OnFilterVibrato)
-		r.SlashCommand("/rotation", cmds.OnFilterRotation)
-		r.SlashCommand("/distortion", cmds.OnFilterDistortion)
-		r.SlashCommand("/channel-mix", cmds.OnFilterChannelMix)
-		r.SlashCommand("/low-pass", cmds.OnFilterLowPass)
-		r.SlashCommand("/clear", cmds.OnFilterClear)
 	})
 	router.Route("/queue", func(r handler.Router) {
 		r.Use(cmds.OnHasPlayer)
 		r.Use(cmds.OnDJMode)
-		r.SlashCommand("/clear", cmds.OnQueueClear)
-		r.SlashCommand("/remove", cmds.OnQueueRemove)
-		r.Autocomplete("/remove", cmds.OnQueueAutocomplete)
-		r.SlashCommand("/shuffle", cmds.OnQueueShuffle)
-		r.SlashCommand("/show", cmds.OnQueueShow)
-		r.SlashCommand("/repeat", cmds.OnQueueType)
-		r.SlashCommand("/history", cmds.OnHistoryShow)
-		r.SlashCommand("/clear-history", cmds.OnHistoryClear)
-
-		// The queue and history menus.
+		// The queue and history menus of /player queue and /player history.
 		r.Component("/page/{page}", cmds.OnQueuePage)
 		r.Component("/jump/{page}", cmds.OnQueueJump)
 		r.Component("/remove/{page}", cmds.OnQueueRemoveSelect)
@@ -260,9 +246,6 @@ func New(b *bot.Bot) handler.Router {
 	router.Autocomplete("/player/seek", cmds.OnPlayerSeekAutocomplete)
 	router.Autocomplete("/player/forward", cmds.OnPlayerSkipTimeAutocomplete)
 	router.Autocomplete("/player/rewind", cmds.OnPlayerSkipTimeAutocomplete)
-	for _, filter := range []string{"equalizer", "karaoke", "timescale", "tremolo", "vibrato", "rotation", "distortion", "channel-mix", "low-pass"} {
-		router.Autocomplete("/filter/"+filter, cmds.OnFilterAutocomplete)
-	}
 	router.Modal("/translate/{visibility}/{from}/{to}", cmds.OnTranslateModal)
 	router.SlashCommand("/steal-emote", cmds.OnStealEmote)
 
