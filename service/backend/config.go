@@ -8,6 +8,7 @@ import (
 
 	"github.com/kittybot-org/kittybot/internal/db"
 	"github.com/kittybot-org/kittybot/internal/log"
+	"github.com/kittybot-org/kittybot/internal/logwebhook"
 	"github.com/kittybot-org/kittybot/internal/otel"
 )
 
@@ -19,10 +20,12 @@ type Config struct {
 	Database db.Config     `toml:"database"`
 	Links    LinksConfig   `toml:"links"`
 	Votes    VotesConfig   `toml:"votes"`
+	// LogWebhook gets a message for every vote.
+	LogWebhook logwebhook.Config `toml:"log_webhook"`
 }
 
 func (c Config) String() string {
-	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Backend: %s\n Discord: %s\n Database: %s\n Links: %s\n Votes: %s\n",
+	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Backend: %s\n Discord: %s\n Database: %s\n Links: %s\n Votes: %s\n LogWebhook: %s\n",
 		c.Log,
 		c.Otel,
 		c.Backend,
@@ -30,6 +33,7 @@ func (c Config) String() string {
 		c.Database,
 		c.Links,
 		c.Votes,
+		c.LogWebhook,
 	)
 }
 

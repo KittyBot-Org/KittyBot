@@ -28,3 +28,8 @@ shards = 'all'
 shard_count = 0
 # Requests the Server Members intent. Enable it in the Developer Portal first.
 privileged_intents = false
+
+# The Discord webhook that gets a message when a shard is ready or offline and when KittyBot joins or leaves a guild.
+# Without a url nothing is posted.
+[log_webhook]
+# url = 'https://discord.com/api/webhooks/...'

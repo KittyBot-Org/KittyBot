@@ -1,22 +1,29 @@
 package backend
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
+	"github.com/kittybot-org/kittybot/internal/logwebhook"
 )
 
 // botList is a bot list that sends vote webhooks.
 type botList struct {
+	// title and page name the bot list in the log, page with the bot's id.
+	title string
+	page  string
 	// voteCooldown is how often a user can vote there. A vote counts for one and a half cooldowns, like in the Java bot.
 	voteCooldown time.Duration
 	// userField is the field of the webhook body that holds the voter's id.
@@ -25,8 +32,8 @@ type botList struct {
 
 // botLists are the bot lists KittyBot is still listed on.
 var botLists = map[string]botList{
-	"top_gg":               {12 * time.Hour, "user"},
-	"discord_bot_list_com": {12 * time.Hour, "id"},
+	"top_gg":               {"top.gg", "https://top.gg/bot/%s", 12 * time.Hour, "user"},
+	"discord_bot_list_com": {"discordbotlist.com", "https://discordbotlist.com/bots/%s", 12 * time.Hour, "id"},
 }
 
 // handleVote records a vote a bot list tells us about. Voters get the perks of the bot while their vote lasts.
@@ -71,6 +78,40 @@ func (s *Server) handleVote(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.InfoContext(r.Context(), "received vote", slog.String("botlist", name), slog.String("user_id", userID.String()))
 	w.WriteHeader(http.StatusOK)
+
+	// top.gg's test button sends type test.
+	var voteType string
+	if raw, ok := body["type"]; ok {
+		_ = json.Unmarshal(raw, &voteType)
+	}
+	go s.logVote(context.WithoutCancel(r.Context()), list, userID, duration, weekend, voteType == "test")
+}
+
+// logVote posts the vote to the log webhook.
+func (s *Server) logVote(ctx context.Context, list botList, userID snowflake.ID, duration time.Duration, weekend bool, test bool) {
+	if s.Log == nil {
+		return
+	}
+	who := fmt.Sprintf("<@%s> (`%s`)", userID, userID)
+	var avatar string
+	if user, err := s.user(ctx, userID); err == nil {
+		who = fmt.Sprintf("**%s** (`%s`)", logwebhook.Escape(user.Username), userID)
+		avatar = user.EffectiveAvatarURL()
+	}
+	title := "Vote"
+	if test {
+		title = "Test vote"
+	}
+	perks := fmt.Sprintf("%d hours", int(duration.Hours()))
+	if weekend {
+		perks += ", doubled for the weekend"
+	}
+	s.Log.Log(logwebhook.Event{
+		Title:       title,
+		Description: fmt.Sprintf("%s voted on [%s](%s)", who, list.title, fmt.Sprintf(list.page, s.ApplicationID)),
+		Fields:      []discord.EmbedField{{Name: "Perks", Value: perks}},
+		Thumbnail:   avatar,
+	})
 }
 
 // voteUserID reads a user id that a bot list sends as a string or a number.

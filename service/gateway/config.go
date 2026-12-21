@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kittybot-org/kittybot/internal/log"
+	"github.com/kittybot-org/kittybot/internal/logwebhook"
 	"github.com/kittybot-org/kittybot/internal/otel"
 	"github.com/kittybot-org/kittybot/internal/shards"
 )
@@ -13,13 +14,16 @@ type Config struct {
 	Log     log.Config    `toml:"log"`
 	Otel    otel.Config   `toml:"otel"`
 	Gateway GatewayConfig `toml:"gateway"`
+	// LogWebhook gets a message when a shard is ready or offline and when KittyBot joins or leaves a guild.
+	LogWebhook logwebhook.Config `toml:"log_webhook"`
 }
 
 func (c Config) String() string {
-	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Gateway: %s\n",
+	return fmt.Sprintf("\n Log: %v\n Otel: %s\n Gateway: %s\n LogWebhook: %s\n",
 		c.Log,
 		c.Otel,
 		c.Gateway,
+		c.LogWebhook,
 	)
 }
 

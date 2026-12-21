@@ -22,6 +22,7 @@ import (
 	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/cacheclient"
 	"github.com/kittybot-org/kittybot/internal/db"
+	"github.com/kittybot-org/kittybot/internal/logwebhook"
 	"github.com/kittybot-org/kittybot/internal/moderation"
 	"github.com/kittybot-org/kittybot/internal/otel"
 	"github.com/kittybot-org/kittybot/internal/ttlcache"
@@ -38,6 +39,8 @@ type Server struct {
 	NATS          *nats.Conn
 	Database      *db.DB
 	Moderation    *moderation.Moderation
+	// Log posts the votes to the team's log webhook.
+	Log *logwebhook.Logger
 
 	// secureCookies marks the cookies Secure when the website runs on https.
 	secureCookies bool
@@ -111,6 +114,13 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 		return nil, fmt.Errorf("failed to create database: %w", err)
 	}
 
+	logger, err := logwebhook.New(cfg.LogWebhook)
+	if err != nil {
+		nc.Close()
+		_ = database.Close()
+		return nil, err
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{
 		Config:        cfg,
@@ -121,6 +131,7 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 		Cache:         cacheclient.New(cfg.Backend.CacheURL),
 		NATS:          nc,
 		Database:      database,
+		Log:           logger,
 		Moderation: &moderation.Moderation{
 			Rest:       restClient,
 			DB:         database,
@@ -190,6 +201,9 @@ func (s *Server) Close() {
 	}
 	_ = s.NATS.Drain()
 	_ = s.Database.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s.Log.Close(ctx)
 }
 
 // isDev reports whether the user is one of the bot's developers, who may see and manage every guild.

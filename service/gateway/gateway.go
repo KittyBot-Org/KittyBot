@@ -14,12 +14,14 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/disgo/sharding"
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/nats-io/nats.go"
 	"github.com/topi314/tint"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/kittybot-org/kittybot/internal/gatewaywire"
+	"github.com/kittybot-org/kittybot/internal/logwebhook"
 	"github.com/kittybot-org/kittybot/internal/otel"
 )
 
@@ -37,6 +39,8 @@ type Gateway struct {
 	shards atomic.Pointer[sharding.ShardManager]
 	http   *http.Server
 	subs   []*nats.Subscription
+	// eventLog posts to the log webhook, nil without one.
+	eventLog *eventLog
 }
 
 func New(cfg Config, version string, commit string) *Gateway {
@@ -72,6 +76,14 @@ func (g *Gateway) Start() error {
 		Transport: otel.Transport(nil),
 	}))
 	g.rest = rest.New(rest.NewClient(g.Config.Gateway.Token, restOpts...))
+
+	logger, err := logwebhook.New(g.Config.LogWebhook)
+	if err != nil {
+		return err
+	}
+	if logger != nil {
+		g.eventLog = &eventLog{log: logger, close: logger.Close, loading: map[int]map[snowflake.ID]struct{}{}}
+	}
 
 	nc, err := nats.Connect(g.Config.Gateway.NATSURL, nats.Name("kittybot-gateway"))
 	if err != nil {
@@ -217,6 +229,9 @@ func (g *Gateway) Close() {
 	if g.nats != nil {
 		_ = g.nats.Drain()
 	}
+	if g.eventLog != nil {
+		g.eventLog.close(ctx)
+	}
 	if g.rest != nil {
 		g.rest.Close(ctx)
 	}
@@ -225,6 +240,7 @@ func (g *Gateway) Close() {
 // onClose is called when a shard closed and gave up reconnecting, which leaves it offline.
 func (g *Gateway) onClose(shard gateway.Gateway, err error) {
 	slog.Error("shard closed and can't reconnect", slog.Int("shard_id", shard.ShardID()), slog.Int("shard_count", shard.ShardCount()), tint.Err(err))
+	g.logShardClosed(shard.ShardID(), err)
 }
 
 func (g *Gateway) onEvent(shard gateway.Gateway, eventType gateway.EventType, sequence int, event gateway.EventData) {
@@ -246,6 +262,7 @@ func (g *Gateway) forwardRaw(shard gateway.Gateway, sequence int, event gateway.
 	}
 	// Remember it before telling the bot, which asks the cache about what it hears.
 	if data, err := gateway.UnmarshalEventData(payload, raw.EventType); err == nil {
+		g.logEvent(shard.ShardID(), data)
 		g.cache.Handle(data)
 	} else {
 		slog.Error("failed to read gateway event", slog.String("type", string(raw.EventType)), tint.Err(err))
