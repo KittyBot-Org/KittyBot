@@ -52,13 +52,16 @@ func (c *commands) queueList(ctx context.Context, guildID snowflake.ID, page int
 		{CustomID: fmt.Sprintf("/queue/jump/%d", page), Placeholder: "Play a song now", Options: options},
 		{CustomID: fmt.Sprintf("/queue/remove/%d", page), Placeholder: "Remove a song", Options: options},
 	}
-	list.Buttons = []discord.InteractiveComponent{
+	list.Buttons = []discord.ActionRowSubComponent{
 		discord.NewSecondaryButton("Shuffle", fmt.Sprintf("/queue/shuffle/%d", page)).
 			WithEmoji(ui.Emoji(ui.IconShuffle)).
 			WithDisabled(len(queue.Tracks) < 2),
 		discord.NewSecondaryButton("Repeat: "+repeatLabel(queue.Mode), fmt.Sprintf("/queue/repeat/%d", page)).
 			WithEmoji(ui.Emoji(ui.IconRepeat)),
-		discord.NewDangerButton("Clear", fmt.Sprintf("/queue/clear-ask/%d", page)).
+	}
+	list.More = []discord.MenuActionItemComponent{
+		discord.NewDangerMenuActionItem("Clear", fmt.Sprintf("/queue/clear-ask/%d", page)).
+			WithDescription("Removes every song from the queue").
 			WithEmoji(ui.Emoji(ui.IconClear)).
 			WithDisabled(len(queue.Tracks) == 0),
 	}
@@ -145,7 +148,8 @@ func (c *commands) OnQueueClearAsk(e *handler.ComponentEvent) error {
 	}
 	list.Notice = "Clear the whole queue?"
 	list.Selects = nil
-	list.Buttons = []discord.InteractiveComponent{
+	list.More = nil
+	list.Buttons = []discord.ActionRowSubComponent{
 		discord.NewDangerButton("Yes, clear it", "/queue/clear-yes"),
 		discord.NewSecondaryButton("Cancel", fmt.Sprintf("/queue/page/%d", list.Page)),
 	}
@@ -190,7 +194,7 @@ func (c *commands) historyList(ctx context.Context, guildID snowflake.ID, page i
 	}
 	list.Selects = []ui.ListSelect{{CustomID: fmt.Sprintf("/queue/replay/%d", page), Placeholder: "Play a song again", Options: options}}
 	if len(tracks) > 0 {
-		list.Buttons = []discord.InteractiveComponent{
+		list.Buttons = []discord.ActionRowSubComponent{
 			discord.NewSecondaryButton("Clear history", fmt.Sprintf("/queue/history-clear/%d", page)).WithEmoji(ui.Emoji(ui.IconClear)),
 		}
 	}

@@ -27,8 +27,6 @@ const (
 	gateNone gate = iota
 	// gatePropose makes it a proposal for non-DJs while DJ mode applies.
 	gatePropose
-	// gateDJOnly keeps it for DJs while DJ mode applies, for what can't be proposed, like the /filter commands.
-	gateDJOnly
 )
 
 // proposableCommands are the slash commands, by path, that become a proposal for non-DJs while DJ mode applies.
@@ -45,11 +43,6 @@ var proposableCommands = []string{
 	"/player/forward",
 	"/player/rewind",
 	"/player/timeout",
-	"/queue/clear",
-	"/queue/remove",
-	"/queue/shuffle",
-	"/queue/repeat",
-	"/queue/clear-history",
 }
 
 // controlOf tells what DJ mode does to an interaction of the /player, /filter and /queue routes, and for proposals
@@ -79,13 +72,6 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			return command, gateNone, nil
 		}
 		path := data.CommandPath()
-		if path == "/filter/editor" {
-			// Looking at the filters is fine, changing them is up to the editor's buttons.
-			return command, gateNone, nil
-		}
-		if strings.HasPrefix(path, "/filter/") {
-			return command, gateDJOnly, nil
-		}
 		switch path {
 		case "/player/pause":
 			command.Action = botwire.ActionPause
@@ -113,18 +99,6 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 		case "/player/timeout":
 			command.Action = botwire.ActionTimeout
 			command.Enabled = data.Bool("enabled")
-		case "/queue/clear":
-			command.Action = botwire.ActionQueueClear
-		case "/queue/remove":
-			command.Action = botwire.ActionQueueRemove
-			command.Index = data.Int("song")
-		case "/queue/shuffle":
-			command.Action = botwire.ActionQueueShuffle
-		case "/queue/repeat":
-			command.Action = botwire.ActionQueueType
-			command.QueueType = data.String("mode")
-		case "/queue/clear-history":
-			command.Action = botwire.ActionHistoryClear
 		default:
 			return command, gateNone, nil
 		}
@@ -144,6 +118,15 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			command.Action = botwire.ActionNext
 		case customID == "/player/stop":
 			command.Action = botwire.ActionStop
+		case customID == "/player/shuffle":
+			command.Action = botwire.ActionQueueShuffle
+		case customID == "/player/repeat":
+			queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, guildID)
+			if err != nil {
+				return command, gatePropose, err
+			}
+			command.Action = botwire.ActionQueueType
+			command.QueueType = string(nextRepeat(queue.Mode))
 		case strings.HasPrefix(customID, "/queue/jump/"), strings.HasPrefix(customID, "/queue/remove/"):
 			command.Action = botwire.ActionQueueJump
 			if strings.HasPrefix(customID, "/queue/remove/") {
@@ -204,9 +187,6 @@ func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
 		roleIDs, permissions := memberOf(e.Member())
 		if c.MayControl(e.Ctx, *e.GuildID(), roleIDs, permissions) {
 			return next(e)
-		}
-		if gate == gateDJOnly {
-			return e.Respond(discord.InteractionResponseTypeCreateMessage, ui.CreateError("A DJ is listening, so only DJs can change that right now"))
 		}
 		if err != nil {
 			return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalError(err))

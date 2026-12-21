@@ -91,9 +91,9 @@ const notStored = [
         <h2 class="mb-2 text-xl font-semibold">Deleting your data</h2>
         <p>You can delete most of it yourself:</p>
         <ul class="mt-2 list-disc space-y-1 pl-6">
-          <li>Liked songs with <code>/liked-songs clear</code>, playlists with <code>/playlists delete</code>, and saved filters in the filter editor of the web player.</li>
+          <li>Liked songs in the <code>/liked-songs</code> menu, playlists in the <code>/playlist</code> menu, and saved filters in the filter editor of the web player.</li>
           <li>Your website login by logging out.</li>
-          <li>Tags and reports, if you are an admin or moderator, here on the website or with <code>/tags delete</code> and <code>/mod delete-reports</code>.</li>
+          <li>Tags and reports, if you are an admin or moderator, here on the website, in the <code>/tags</code> menu, or with <code>/mod delete-reports</code>.</li>
         </ul>
         <p class="mt-2">
           For anything else, like your play history or a server's settings, ask us on the

@@ -157,9 +157,22 @@ func filterEditor(current lavalink.Filters, saved []db.FilterPreset, webPlayer s
 		}
 		return discord.NewSecondaryButton(name, filterEditID+edit)
 	}
+	// The less used actions share an overflow menu next to the heading, which saves the menu a row.
+	unchanged := filters.Describe(current) == ""
+	more := []discord.MenuActionItemComponent{
+		discord.NewDefaultMenuActionItem("Save as preset", filterSaveID).
+			WithDescription("Keeps these filters as one of your presets").
+			WithDisabled(unchanged),
+		discord.NewDangerMenuActionItem("Reset", filterEditID+filters.EditReset).
+			WithDescription("Turns every filter off").
+			WithDisabled(unchanged),
+	}
+	if webPlayer != "" {
+		more = append(more, ui.WebPlayerItem(webPlayer))
+	}
 	components := []discord.ContainerSubComponent{
 		discord.NewSection(discord.NewTextDisplay("## Filters\nActive: **" + active + "**\n-# Changes take a few seconds until you hear them")).
-			WithAccessory(discord.NewDangerButton("Reset", filterEditID+filters.EditReset).WithDisabled(filters.Describe(current) == "")),
+			WithAccessory(ui.More(more...)),
 		discord.NewActionRow(discord.NewStringSelectMenu(filterPresetID, "Pick a preset", options...)),
 	}
 	if len(saved) > 0 {
@@ -172,10 +185,6 @@ func filterEditor(current lavalink.Filters, saved []db.FilterPreset, webPlayer s
 			savedOptions[i] = discord.NewStringSelectMenuOption(p.Name, strconv.FormatInt(p.ID, 10)).WithDefault(same)
 		}
 		components = append(components, discord.NewActionRow(discord.NewStringSelectMenu(filterSavedID, "Pick one of your presets", savedOptions...)))
-	}
-	last := []discord.InteractiveComponent{discord.NewSecondaryButton("Save as preset", filterSaveID).WithDisabled(filters.Describe(current) == "")}
-	if webPlayer != "" {
-		last = append(last, ui.WebPlayerButton(webPlayer))
 	}
 	components = append(components,
 		discord.NewSmallSeparator(),
@@ -190,7 +199,6 @@ func filterEditor(current lavalink.Filters, saved []db.FilterPreset, webPlayer s
 			toggle("Rotation", filters.EditRotation, current.Rotation != nil),
 			toggle("Muffled", filters.EditLowPass, current.LowPass != nil),
 		),
-		discord.NewActionRow(last...),
 	)
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
 }

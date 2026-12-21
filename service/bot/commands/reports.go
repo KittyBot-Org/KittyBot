@@ -293,6 +293,50 @@ func (c *commands) OnReportAction(data discord.SelectMenuInteractionData, e *han
 	}
 }
 
+// durationChoice is one of the fixed durations a moderator picks from, instead of typing one.
+type durationChoice struct {
+	duration time.Duration
+	label    string
+}
+
+// timeoutChoices are the timeouts a moderator picks from, the same Discord offers itself, up to its longest.
+var timeoutChoices = []durationChoice{
+	{time.Minute, "1 minute"},
+	{5 * time.Minute, "5 minutes"},
+	{10 * time.Minute, "10 minutes"},
+	{time.Hour, "1 hour"},
+	{24 * time.Hour, "1 day"},
+	{7 * 24 * time.Hour, "1 week"},
+	{moderation.MaxTimeout, "28 days"},
+}
+
+// banDeleteChoices are how far back a ban deletes the member's messages, up to the furthest Discord allows.
+var banDeleteChoices = []durationChoice{
+	{0, "Don't delete any"},
+	{time.Hour, "1 hour"},
+	{6 * time.Hour, "6 hours"},
+	{24 * time.Hour, "1 day"},
+	{3 * 24 * time.Hour, "3 days"},
+	{moderation.MaxBanDeleteMessages, "7 days"},
+}
+
+// durationChoices is a radio group of choices with picked selected. Each value is the duration the way
+// moderation.ParseDuration reads it.
+func durationChoices(customID string, choices []durationChoice, picked time.Duration) discord.RadioGroupComponent {
+	options := make([]discord.RadioGroupOption, len(choices))
+	for i, choice := range choices {
+		options[i] = discord.NewRadioGroupOption(durationValue(choice.duration), choice.label).WithDefault(choice.duration == picked)
+	}
+	return discord.NewRadioGroup(customID, options...)
+}
+
+func durationValue(duration time.Duration) string {
+	if duration == 0 {
+		return "0"
+	}
+	return moderation.FormatDuration(duration)
+}
+
 // actionModal asks for the reason of a timeout, kick or ban, and how long a timeout lasts or how many messages a ban deletes.
 func actionModal(report dbsqlc.Report, action moderation.Action) discord.ModalCreate {
 	reason := discord.NewLabel("Reason", discord.NewParagraphTextInput("reason").
@@ -304,17 +348,12 @@ func actionModal(report dbsqlc.Report, action moderation.Action) discord.ModalCr
 	switch action {
 	case moderation.ActionTimeout:
 		return discord.NewModalCreate(customID, fmt.Sprintf("Timeout for report #%d", report.ID),
-			discord.NewLabel("Duration", discord.NewShortTextInput("duration").
-				WithValue("1h").
-				WithPlaceholder("Like 10m, 1h or 2d, up to 28d")),
+			discord.NewLabel("Duration", durationChoices("duration", timeoutChoices, time.Hour)),
 			reason,
 		)
 	case moderation.ActionBan:
 		return discord.NewModalCreate(customID, fmt.Sprintf("Ban for report #%d", report.ID),
-			discord.NewLabel("Delete their messages of the last", discord.NewShortTextInput("delete-messages").
-				WithRequired(false).
-				WithValue("0").
-				WithPlaceholder("Like 0, 1h or 7d, up to 7d")),
+			discord.NewLabel("Delete their messages of the last", durationChoices("delete-messages", banDeleteChoices, 0)),
 			reason,
 		)
 	default:
@@ -335,14 +374,15 @@ func (c *commands) OnReportActionModal(e *handler.ModalEvent) error {
 	request := moderation.ActionRequest{Action: action, Reason: strings.TrimSpace(e.Data.Text("reason"))}
 	switch action {
 	case moderation.ActionTimeout:
-		if request.Duration, err = moderation.ParseDuration(e.Data.Text("duration")); err != nil {
+		value, _ := e.Data.OptRadioGroupValue("duration")
+		if request.Duration, err = moderation.ParseDuration(value); err != nil {
 			return e.CreateMessage(ui.CreateError(err.Error()))
 		}
 		if request.Duration <= 0 || request.Duration > moderation.MaxTimeout {
 			return e.CreateMessage(ui.CreateError("A timeout lasts up to 28 days."))
 		}
 	case moderation.ActionBan:
-		if text := strings.TrimSpace(e.Data.Text("delete-messages")); text != "" && text != "0" {
+		if text, _ := e.Data.OptRadioGroupValue("delete-messages"); text != "" && text != "0" {
 			if request.DeleteMessages, err = moderation.ParseDuration(text); err != nil {
 				return e.CreateMessage(ui.CreateError(err.Error()))
 			}

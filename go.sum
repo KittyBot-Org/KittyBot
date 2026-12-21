@@ -3,8 +3,8 @@ github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F9
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/disgoorg/disgo v0.20.1-0.20261203013804-666ea7728d59 h1:pd7jVTqCY7y4sffIieQsDCqJqZLiaa0A/VdMV8YPrHs=
-github.com/disgoorg/disgo v0.20.1-0.20261203013804-666ea7728d59/go.mod h1:ZMGQXsHdnrc7rIgcugi6Ht8sSPOKXwy7WKeNlDGfgKg=
+github.com/disgoorg/disgo v0.21.0 h1:mXs2igIyrpEqlx9fSsvVxq0HeUVcC++FvFescz3rP0A=
+github.com/disgoorg/disgo v0.21.0/go.mod h1:JtsyZgKzz8ZFZZ0pxew7hz/BtVzkLnpGccuxFcQaIeA=
 github.com/disgoorg/disgolink/v4 v4.0.0-20261215234851-9088f1afe71a h1:om/w2ymJTuu9FTbLTzxEZhUJN3K1sNzjYSfOYlfXrJ4=
 github.com/disgoorg/disgolink/v4 v4.0.0-20261215234851-9088f1afe71a/go.mod h1:qXZeAvHzplrNBaFhbn5rdTsMSzkgqHL15txDgZoxIQM=
 github.com/disgoorg/godave v0.3.0 h1:37F3ZuiMd8/EXeoCtTeE8iP2eT2nWsfEa4/ITwoKfe4=

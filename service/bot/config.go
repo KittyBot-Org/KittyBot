@@ -62,21 +62,22 @@ func (c BotConfig) String() string {
 
 // LinksConfig holds the links the commands send.
 type LinksConfig struct {
-	// WebsiteURL is where the website runs, which /bot dashboard links to.
+	// WebsiteURL is where the website runs, which /about links to.
 	WebsiteURL    string `toml:"website_url"`
 	SupportInvite string `toml:"support_invite"`
 	PrivacyURL    string `toml:"privacy_url"`
 	VoteURL       string `toml:"vote_url"`
-	HastebinURL   string `toml:"hastebin_url"`
+	// GobinURL is the gobin server /hastebin uploads to, https://xgob.in when empty.
+	GobinURL string `toml:"gobin_url"`
 }
 
 func (c LinksConfig) String() string {
-	return fmt.Sprintf("\n  WebsiteURL: %s\n  SupportInvite: %s\n  PrivacyURL: %s\n  VoteURL: %s\n  HastebinURL: %s\n",
+	return fmt.Sprintf("\n  WebsiteURL: %s\n  SupportInvite: %s\n  PrivacyURL: %s\n  VoteURL: %s\n  GobinURL: %s\n",
 		c.WebsiteURL,
 		c.SupportInvite,
 		c.PrivacyURL,
 		c.VoteURL,
-		c.HastebinURL,
+		c.GobinURL,
 	)
 }
 

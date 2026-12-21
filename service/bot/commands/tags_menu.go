@@ -25,14 +25,6 @@ func (c *commands) OnTagList(_ discord.SlashCommandInteractionData, e *handler.C
 	return e.CreateMessage(ui.CreateList(list))
 }
 
-func (c *commands) OnTagSearch(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	list, err := c.tagsList(e.Ctx, *e.GuildID(), strings.TrimSpace(data.String("query")), 0, "")
-	if err != nil {
-		return e.CreateMessage(ui.CreateErr("Failed to search tags", err))
-	}
-	return e.CreateMessage(ui.CreateList(list))
-}
-
 // tagsList draws a page of the guild's tags, only those whose name contains query when it's set.
 func (c *commands) tagsList(ctx context.Context, guildID snowflake.ID, query string, page int, notice string) (ui.List, error) {
 	tags, err := c.Database.ListTags(ctx, int64(guildID))
@@ -40,7 +32,7 @@ func (c *commands) tagsList(ctx context.Context, guildID snowflake.ID, query str
 		return ui.List{}, err
 	}
 	title := fmt.Sprintf("Tags · %d", len(tags))
-	empty := "No tags yet. Make one with `/tags create`."
+	empty := "No tags yet. Make one with New tag in the menu."
 	pageID := func(page int) string { return fmt.Sprintf("/tags/list/%d", page) }
 	if query != "" {
 		lower := strings.ToLower(query)
@@ -68,7 +60,67 @@ func (c *commands) tagsList(ctx context.Context, guildID snowflake.ID, query str
 		options = append(options, ui.Option(tag.Name, tag.Name, strings.ReplaceAll(tag.Content, "\n", " ")))
 	}
 	list.Selects = []ui.ListSelect{{CustomID: "/tags/open", Placeholder: "Open a tag", Options: options}}
+	if query != "" {
+		list.Buttons = []discord.ActionRowSubComponent{discord.NewSecondaryButton("All tags", "/tags/list/0")}
+	}
+	list.More = []discord.MenuActionItemComponent{
+		discord.NewDefaultMenuActionItem("New tag", tagNewID).
+			WithDescription("Makes a tag and opens it").
+			WithEmoji(ui.Emoji(ui.IconAdd)),
+		discord.NewDefaultMenuActionItem("Search", tagFindID).
+			WithDescription("Shows only the tags whose name contains a word"),
+	}
 	return list, nil
+}
+
+// The tag list's actions that open a modal. The modal's custom id is the action's, so its submit lands next to it.
+const (
+	tagNewID  = "/tags/new"
+	tagFindID = "/tags/find"
+)
+
+// OnTagNew asks for a new tag's name and content.
+func (c *commands) OnTagNew(e *handler.ComponentEvent) error {
+	return e.Modal(discord.NewModalCreate(tagNewID, "New tag",
+		discord.NewLabel("Name", discord.NewShortTextInput("name").WithMaxLength(32)).
+			WithDescription("1 to 32 of a-z, 0-9, _ and -, so it can become a command"),
+		discord.NewLabel("Content", discord.NewParagraphTextInput("content").WithMaxLength(2000)),
+	))
+}
+
+// OnTagNewModal makes the tag and opens its card.
+func (c *commands) OnTagNewModal(e *handler.ModalEvent) error {
+	name := strings.ToLower(strings.TrimSpace(e.Data.Text("name")))
+	if !commandNamePattern.MatchString(name) {
+		return e.CreateMessage(ui.CreateError("Tag names must be 1-32 characters of a-z, 0-9, _ or -"))
+	}
+	if _, err := c.Database.GetTag(e.Ctx, dbsqlc.GetTagParams{GuildID: int64(*e.GuildID()), Name: name}); err == nil {
+		return e.CreateMessage(ui.CreateError("A tag with that name already exists"))
+	}
+	if err := c.Database.CreateTag(e.Ctx, dbsqlc.CreateTagParams{
+		Name:    name,
+		GuildID: int64(*e.GuildID()),
+		UserID:  int64(e.User().ID),
+		Content: e.Data.Text("content"),
+	}); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to create that tag", err))
+	}
+	return c.tagModalReply(e, name, "Created the tag", ui.Createf("Created tag `%s`", name))
+}
+
+// OnTagFind asks what to search the tags for.
+func (c *commands) OnTagFind(e *handler.ComponentEvent) error {
+	return e.Modal(discord.NewModalCreate(tagFindID, "Search tags",
+		discord.NewLabel("Name contains", discord.NewShortTextInput("query").WithMaxLength(50)),
+	))
+}
+
+func (c *commands) OnTagFindModal(e *handler.ModalEvent) error {
+	list, err := c.tagsList(e.Ctx, *e.GuildID(), strings.TrimSpace(e.Data.Text("query")), 0, "")
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to search tags", err))
+	}
+	return e.UpdateMessage(ui.UpdateList(list))
 }
 
 func (c *commands) OnTagListPage(e *handler.ComponentEvent) error {
@@ -86,16 +138,6 @@ func (c *commands) OnTagSearchPage(e *handler.ComponentEvent) error {
 		return e.CreateMessage(ui.CreateErr("Failed to search tags", err))
 	}
 	return e.UpdateMessage(ui.UpdateList(list))
-}
-
-func (c *commands) OnTagInfo(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	tag, err := c.ownedTag(e.Ctx, *e.GuildID(), e.User().ID, e.Member(), data.String("name"), false)
-	if err != nil {
-		return e.CreateMessage(ui.CreateError(err.Error()))
-	}
-	create := ui.CreateComponents(tagCard(tag, e.User().ID, e.Member(), "", false)...)
-	create.AllowedMentions = &discord.AllowedMentions{}
-	return e.CreateMessage(create)
 }
 
 func (c *commands) OnTagOpen(e *handler.ComponentEvent) error {
@@ -133,29 +175,40 @@ func tagCard(tag dbsqlc.GuildTag, userID snowflake.ID, member *discord.ResolvedM
 	}
 	id := "/tags/card/" + tag.Name
 
-	var buttons []discord.InteractiveComponent
+	var buttons []discord.ActionRowSubComponent
 	if confirmDelete {
 		heading += "\n-# Delete this tag? This can't be undone."
-		buttons = []discord.InteractiveComponent{
+		buttons = []discord.ActionRowSubComponent{
 			discord.NewDangerButton("Yes, delete it", id+"/delete-yes"),
 			discord.NewSecondaryButton("Cancel", id+"/show"),
 		}
 	} else {
-		buttons = append(buttons, discord.NewPrimaryButton("Send", id+"/send"))
+		buttons = append(buttons,
+			discord.NewPrimaryButton("Send", id+"/send"),
+			discord.NewSecondaryButton("All tags", "/tags/list/0"),
+		)
+		// Managing the tag is in an overflow menu, so Send stays the obvious click.
+		var more []discord.MenuActionItemComponent
 		if owner {
-			buttons = append(buttons, discord.NewSecondaryButton("Edit", id+"/edit"))
+			more = append(more, discord.NewDefaultMenuActionItem("Edit", id+"/edit").
+				WithDescription("Changes what the tag says"))
 		}
 		if manager && commandNamePattern.MatchString(tag.Name) {
 			if tag.CommandID > 0 {
-				buttons = append(buttons, discord.NewSecondaryButton("Unpublish", id+"/unpublish"))
+				more = append(more, discord.NewDefaultMenuActionItem("Unpublish", id+"/unpublish").
+					WithDescription("Removes the /"+tag.Name+" command"))
 			} else {
-				buttons = append(buttons, discord.NewSecondaryButton("Publish", id+"/publish"))
+				more = append(more, discord.NewDefaultMenuActionItem("Publish", id+"/publish").
+					WithDescription(ui.Trim("Adds it as the /"+tag.Name+" command", 100)))
 			}
 		}
 		if owner {
-			buttons = append(buttons, discord.NewDangerButton("Delete", id+"/delete-ask"))
+			more = append(more, discord.NewDangerMenuActionItem("Delete", id+"/delete-ask").
+				WithDescription("Asks first, a deleted tag can't be brought back"))
 		}
-		buttons = append(buttons, discord.NewSecondaryButton("All tags", "/tags/list/0"))
+		if len(more) > 0 {
+			buttons = append(buttons, ui.More(more...))
+		}
 	}
 
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor,

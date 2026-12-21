@@ -30,27 +30,71 @@ func (p Player) components() []discord.LayoutComponent {
 		playPause = IconPlay
 	}
 	// Secondary (grey) buttons, so the brand colored icons stand out.
-	buttons := []discord.InteractiveComponent{
+	buttons := []discord.ActionRowSubComponent{
 		discord.NewSecondaryButton("", "/player/previous").WithEmoji(Emoji(IconPrevious)),
 		discord.NewSecondaryButton("", "/player/pause_play").WithEmoji(Emoji(playPause)),
 		discord.NewSecondaryButton("", "/player/next").WithEmoji(Emoji(IconNext)),
-		discord.NewSecondaryButton("", "/player/stop").WithEmoji(Emoji(IconStop)),
-	}
-	if p.Like {
-		buttons = append(buttons, discord.NewSecondaryButton("", "/liked-songs/add").WithEmoji(Emoji(IconLike)))
+		p.more(),
 	}
 
-	components := []discord.ContainerSubComponent{body, discord.NewSmallSeparator(), discord.NewActionRow(buttons...)}
-	// A row takes five buttons, which the controls can fill, so the link has its own.
-	if p.WebPlayer != "" {
-		components = append(components, discord.NewActionRow(WebPlayerButton(p.WebPlayer)))
+	return []discord.LayoutComponent{Container(PrimaryColor,
+		body,
+		discord.NewSmallSeparator(),
+		discord.NewActionRow(buttons...),
+	)}
+}
+
+// more is the overflow menu with the player's less used actions, which keeps the controls in one row. Its groups are
+// the queue, the song, and stopping.
+func (p Player) more() discord.OverflowMenuComponent {
+	queue := []discord.MenuActionItemComponent{
+		discord.NewDefaultMenuActionItem("Shuffle", "/player/shuffle").
+			WithDescription("Shuffles the songs in the queue").
+			WithEmoji(Emoji(IconShuffle)),
+		discord.NewDefaultMenuActionItem("Repeat", "/player/repeat").
+			WithDescription("Switches between off, the song and the queue").
+			WithEmoji(Emoji(IconRepeat)),
+		discord.NewDefaultMenuActionItem("Queue", "/player/queue").
+			WithDescription("Shows what plays next, only to you").
+			WithEmoji(Emoji(IconMusic)),
+		discord.NewDefaultMenuActionItem("Filters", "/player/filters").
+			WithDescription("Opens the filter editor, only for you").
+			WithEmoji(Emoji(IconFilter)),
 	}
-	return []discord.LayoutComponent{Container(PrimaryColor, components...)}
+	var song []discord.MenuActionItemComponent
+	if p.Like {
+		song = append(song, discord.NewDefaultMenuActionItem("Like", "/liked-songs/add").
+			WithDescription("Adds the song to your liked songs").
+			WithEmoji(Emoji(IconLike)))
+	}
+	if p.WebPlayer != "" {
+		song = append(song, WebPlayerItem(p.WebPlayer))
+	}
+	stop := discord.NewOverflowMenuGroup(discord.NewDangerMenuActionItem("Stop", "/player/stop").
+		WithDescription("Stops the music and leaves the voice channel").
+		WithEmoji(Emoji(IconStop)))
+
+	groups := []discord.OverflowMenuGroup{discord.NewOverflowMenuGroup(queue...)}
+	if len(song) > 0 {
+		groups = append(groups, discord.NewOverflowMenuGroup(song...))
+	}
+	return discord.NewOverflowMenu(append(groups, stop)...)
+}
+
+// More is an overflow menu with the given actions, for the less used actions of a message.
+func More(items ...discord.MenuActionItemComponent) discord.OverflowMenuComponent {
+	return discord.NewOverflowMenu(discord.NewOverflowMenuGroup(items...))
 }
 
 // WebPlayerButton opens the server's player on the website.
 func WebPlayerButton(url string) discord.ButtonComponent {
 	return discord.NewLinkButton("Web player", url)
+}
+
+// WebPlayerItem opens the server's player on the website from an overflow menu.
+func WebPlayerItem(url string) discord.MenuActionItemComponent {
+	return discord.NewLinkMenuActionItem("Web player", url).
+		WithDescription("Opens the server's player on the website")
 }
 
 // CreatePlayer builds a player message. Mentions in it, like the requester, don't ping anyone.

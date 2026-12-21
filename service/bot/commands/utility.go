@@ -17,12 +17,12 @@ import (
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
-// webClient calls the hastebin and translate services. Its timeout keeps a hanging service from swallowing the reply.
+// webClient calls gobin, the translate service and Discord's file links. Its timeout keeps a hanging service from swallowing the reply.
 var webClient = &http.Client{Timeout: 10 * time.Second}
 
 var hastebinCommand = discord.SlashCommandCreate{
 	Name:        "hastebin",
-	Description: "Uploads text to hastebin",
+	Description: "Uploads text and files to hastebin",
 }
 
 var translateCommand = discord.SlashCommandCreate{
@@ -54,39 +54,6 @@ func visibility(data discord.SlashCommandInteractionData) string {
 		return "private"
 	}
 	return "public"
-}
-
-func (c *commands) OnHastebin(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	// The text can span lines, which a command option can't, so ask for it in a modal.
-	return e.Modal(discord.NewModalCreate("/hastebin/"+visibility(data), "Upload to hastebin",
-		discord.NewLabel("Text", discord.NewParagraphTextInput("text")),
-	))
-}
-
-func (c *commands) OnHastebinModal(e *handler.ModalEvent) error {
-	base := strings.TrimRight(c.Config.Links.HastebinURL, "/")
-	if base == "" {
-		base = "https://hastebin.com"
-	}
-	// The upload can take longer than the three seconds Discord waits for a reply.
-	if err := e.DeferCreateMessage(e.Vars["visibility"] == "private"); err != nil {
-		return err
-	}
-	response, err := webClient.Post(base+"/documents", "text/plain", strings.NewReader(e.Data.Text("text")))
-	if err != nil {
-		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to upload the text", err))
-		return err
-	}
-	defer response.Body.Close()
-	var body struct {
-		Key string `json:"key"`
-	}
-	if err = json.NewDecoder(response.Body).Decode(&body); err != nil || body.Key == "" {
-		_, err = e.UpdateInteractionResponse(ui.UpdateError("Hastebin did not return a key"))
-		return err
-	}
-	_, err = e.UpdateInteractionResponse(ui.Update(base + "/" + body.Key))
-	return err
 }
 
 func (c *commands) OnTranslate(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
