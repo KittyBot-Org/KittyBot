@@ -51,24 +51,48 @@ const current = computed(() => {
 });
 
 const scroller = ref<HTMLElement | null>(null);
-const lineRefs = ref<HTMLElement[]>([]);
 // Following along stops while the user scrolls themselves, and starts again a few seconds later.
 let userScrolledAt = 0;
 let scrollingByUs = false;
+let scrollingTimer: ReturnType<typeof setTimeout> | undefined;
 function onScroll() {
   if (!scrollingByUs) userScrolledAt = Date.now();
 }
+// A smooth scroll can take longer than any fixed time, so ours ends when the browser says it has; the timer is for
+// browsers without scrollend.
+function onScrollEnd() {
+  clearTimeout(scrollingTimer);
+  scrollingByUs = false;
+}
+
+// scrollToLine puts the line a third of the way down the panel, scrolling only the panel, never the page.
+function scrollToLine(index: number, behavior: ScrollBehavior) {
+  const box = scroller.value;
+  // The lines are found by their index: refs collected in a v-for don't keep the lines' order.
+  const line = box?.querySelector<HTMLElement>(`[data-line="${index}"]`);
+  if (!box || !line) return;
+  // offsetTop counts from the nearest positioned ancestor, not the panel, so measure against the panel itself.
+  const top = line.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  scrollingByUs = true;
+  clearTimeout(scrollingTimer);
+  scrollingTimer = setTimeout(onScrollEnd, 1500);
+  box.scrollTo({ top: top - box.clientHeight / 3, behavior });
+}
+
 watch(current, async (index) => {
   if (index < 0 || Date.now() - userScrolledAt < 4000) return;
   await nextTick();
-  const line = lineRefs.value[index];
-  const box = scroller.value;
-  if (!line || !box) return;
-  scrollingByUs = true;
-  // Scroll only the panel, never the page, with the line a third of the way down.
-  box.scrollTo({ top: line.offsetTop - box.clientHeight / 3, behavior: "smooth" });
-  setTimeout(() => (scrollingByUs = false), 600);
+  scrollToLine(index, "smooth");
 });
+
+// When the lyrics show up, after opening the panel or loading, they start at the line being sung, not the top.
+watch(scroller, async (box) => {
+  if (!box || current.value < 0) return;
+  await nextTick();
+  scrollToLine(current.value, "instant");
+});
+
+onBeforeUnmount(() => clearTimeout(scrollingTimer));
 
 const source = computed(() => {
   const found = lyrics.value;
@@ -90,9 +114,9 @@ const source = computed(() => {
       <p class="text-sm text-muted">Nobody has lyrics for this song.</p>
     </div>
     <template v-else>
-      <div ref="scroller" class="max-h-96 overflow-y-auto pr-2" @scroll.passive="onScroll">
+      <div ref="scroller" class="max-h-96 overflow-y-auto pr-2" @scroll.passive="onScroll" @scrollend="onScrollEnd">
         <ol v-if="synced" class="space-y-1.5 py-2">
-          <li v-for="(line, index) in lyrics.lines" :key="index" ref="lineRefs">
+          <li v-for="(line, index) in lyrics.lines" :key="index" :data-line="index">
             <button
               type="button"
               class="w-full rounded-md px-2 py-0.5 text-left text-lg font-semibold transition-colors duration-300 enabled:hover:bg-elevated disabled:cursor-default"

@@ -71,8 +71,9 @@ function toggleAutoplay() {
   command("autoplay", { enabled: !player.value?.autoplay });
 }
 
-// The lyrics open under the controls, and follow the song when they're synced.
-const lyricsOpen = ref(false);
+// The lyrics open under the controls, and follow the song when they're synced. Links with ?lyrics, like the one under
+// the bot's lyrics in Discord, open them right away.
+const lyricsOpen = ref(useRoute().query.lyrics !== undefined);
 
 function cycleQueueType() {
   const index = queueTypes.findIndex((type) => type.value === queueType.value.value);

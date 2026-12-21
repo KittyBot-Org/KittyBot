@@ -118,7 +118,8 @@ func (c *commands) lyricsMessage(guildID *snowflake.ID, track lavalink.Track, ly
 		if len(lyrics.Lines) > 0 {
 			label = "Sing along on the web player"
 		}
-		components = append(components, discord.NewActionRow(discord.NewLinkButton(label, webPlayer)))
+		// ?lyrics opens the web player with its lyrics showing.
+		components = append(components, discord.NewActionRow(discord.NewLinkButton(label, webPlayer+"?lyrics")))
 	}
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
 }
