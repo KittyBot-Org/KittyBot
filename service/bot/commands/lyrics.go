@@ -26,6 +26,10 @@ var lyricsCommand = discord.SlashCommandCreate{
 			Name:        "song",
 			Description: "The song or link to find the lyrics of, the playing song by default",
 		},
+		discord.ApplicationCommandOptionBool{
+			Name:        "live",
+			Description: "Whether the lyrics follow the playing song, on by default",
+		},
 	},
 }
 
@@ -48,7 +52,9 @@ func (c *commands) OnLyrics(data discord.SlashCommandInteractionData, e *handler
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get the lyrics", err))
 	}
-	return c.replyLyrics(e.User().ID, e.Token(), guildID, track, lyrics, func(message discord.MessageCreate) error {
+	// Following the song is the default, the option turns it off.
+	live, set := data.OptBool("live")
+	return c.replyLyrics(e.User().ID, e.Token(), guildID, track, lyrics, live || !set, func(message discord.MessageCreate) error {
 		return e.CreateMessage(message)
 	})
 }
@@ -63,15 +69,16 @@ func (c *commands) OnPlayerLyricsButton(e *handler.ComponentEvent) error {
 	if err != nil {
 		return e.CreateMessage(ui.CreateErr("Failed to get the lyrics", err))
 	}
-	return c.replyLyrics(e.User().ID, e.Token(), e.GuildID(), track, lyrics, func(message discord.MessageCreate) error {
+	return c.replyLyrics(e.User().ID, e.Token(), e.GuildID(), track, lyrics, true, func(message discord.MessageCreate) error {
 		return e.CreateMessage(onlyYou(message))
 	})
 }
 
-// replyLyrics replies with track's lyrics. When they're synced and the song is playing, the reply follows it.
-func (c *commands) replyLyrics(userID snowflake.ID, token string, guildID *snowflake.ID, track lavalink.Track, lyrics *botwire.Lyrics, reply func(discord.MessageCreate) error) error {
+// replyLyrics replies with track's lyrics. With follow, when they're synced and the song is playing, the reply
+// follows it.
+func (c *commands) replyLyrics(userID snowflake.ID, token string, guildID *snowflake.ID, track lavalink.Track, lyrics *botwire.Lyrics, follow bool, reply func(discord.MessageCreate) error) error {
 	still := c.lyricsMessage(guildID, track, lyrics, nil)
-	if guildID == nil || lyrics == nil {
+	if !follow || guildID == nil || lyrics == nil {
 		return reply(ui.CreateComponents(still...))
 	}
 	line, ok := c.LiveLyricsLine(*guildID, track.Encoded, lyrics.Lines)
