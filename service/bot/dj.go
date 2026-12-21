@@ -142,7 +142,7 @@ func (b *Bot) djSnapshot(ctx context.Context, guildID snowflake.ID, hasPlayer bo
 	}
 	mode := &botwire.DJMode{
 		Enabled:   settings.DjModeEnabled,
-		Proposals: b.proposals.list(guildID, time.Now()),
+		Proposals: b.proposals.list(guildID, botwire.ProposalDJ, time.Now()),
 		Muted:     b.proposals.muted(guildID, time.Now()),
 	}
 	if hasPlayer {
@@ -163,7 +163,7 @@ func (b *Bot) SetDJMode(ctx context.Context, guildID snowflake.ID, enabled bool)
 // DJModeChanged drops the waiting proposals once DJ mode is off, since everyone may do what they proposed now.
 func (b *Bot) DJModeChanged(guildID snowflake.ID, enabled bool) {
 	if !enabled {
-		for _, p := range b.proposals.drop(guildID) {
+		for _, p := range b.proposals.dropKind(guildID, botwire.ProposalDJ) {
 			b.closeProposal(p, "DJ mode was turned off, so everyone can control the music again")
 		}
 	}
@@ -232,7 +232,7 @@ func (s *proposalStore) waitLocked(guildID snowflake.ID, userID snowflake.ID, no
 		if from.denied > 0 {
 			return playerError(botwire.ErrorForbidden, "A DJ said no, you can ask again in %s", formatWait(left))
 		}
-		return playerError(botwire.ErrorForbidden, "Slow down, you can ask a DJ again in %s", formatWait(left))
+		return playerError(botwire.ErrorForbidden, "Slow down, you can ask again in %s", formatWait(left))
 	}
 	waiting := 0
 	for _, p := range s.guilds[guildID] {
@@ -241,7 +241,7 @@ func (s *proposalStore) waitLocked(guildID snowflake.ID, userID snowflake.ID, no
 		}
 	}
 	if waiting >= maxUserProposals {
-		return playerError(botwire.ErrorForbidden, "You asked for %d things already, wait until a DJ decides on them", waiting)
+		return playerError(botwire.ErrorForbidden, "You asked for %d things already, wait until they are decided", waiting)
 	}
 	return nil
 }
@@ -339,6 +339,9 @@ func (s *proposalStore) add(p proposal, now time.Time) (proposal, bool, error) {
 	if s.guilds == nil {
 		s.guilds = map[snowflake.ID][]*proposal{}
 	}
+	if p.Kind == "" {
+		p.Kind = botwire.ProposalDJ
+	}
 	waiting := 0
 	for _, existing := range s.guilds[p.GuildID] {
 		if !now.Before(existing.ExpiresAt) {
@@ -361,6 +364,10 @@ func (s *proposalStore) add(p proposal, now time.Time) (proposal, bool, error) {
 	p.ID = newProposalID()
 	p.CreatedAt = now
 	p.ExpiresAt = now.Add(proposalTTL)
+	if p.Kind == botwire.ProposalVote {
+		p.ExpiresAt = now.Add(voteTTL)
+		p.Voters = []snowflake.ID{p.UserID}
+	}
 	s.guilds[p.GuildID] = append(s.guilds[p.GuildID], &p)
 	return p, true, nil
 }
@@ -395,17 +402,52 @@ func (s *proposalStore) take(guildID snowflake.ID, id string, now time.Time) (pr
 	return proposal{}, false
 }
 
-// list returns the guild's waiting proposals, oldest first.
-func (s *proposalStore) list(guildID snowflake.ID, now time.Time) []botwire.Proposal {
+// list returns the guild's waiting proposals of a kind, oldest first.
+func (s *proposalStore) list(guildID snowflake.ID, kind botwire.ProposalKind, now time.Time) []botwire.Proposal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := []botwire.Proposal{}
 	for _, p := range s.guilds[guildID] {
-		if now.Before(p.ExpiresAt) {
-			list = append(list, p.Proposal)
+		if p.Kind == kind && now.Before(p.ExpiresAt) {
+			proposal := p.Proposal
+			proposal.Voters = slices.Clone(p.Voters)
+			list = append(list, proposal)
 		}
 	}
 	return list
+}
+
+// get returns a copy of a waiting proposal.
+func (s *proposalStore) get(guildID snowflake.ID, id string, now time.Time) (proposal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.guilds[guildID] {
+		if p.ID == id && now.Before(p.ExpiresAt) {
+			found := *p
+			found.Voters = slices.Clone(p.Voters)
+			return found, true
+		}
+	}
+	return proposal{}, false
+}
+
+// vote adds the user's vote to a waiting vote. It returns the vote with it, and false when they had voted already.
+func (s *proposalStore) vote(guildID snowflake.ID, id string, userID snowflake.ID, now time.Time) (proposal, bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.guilds[guildID] {
+		if p.ID != id || p.Kind != botwire.ProposalVote || !now.Before(p.ExpiresAt) {
+			continue
+		}
+		added := !slices.Contains(p.Voters, userID)
+		if added {
+			p.Voters = append(p.Voters, userID)
+		}
+		found := *p
+		found.Voters = slices.Clone(p.Voters)
+		return found, added, true
+	}
+	return proposal{}, false, false
 }
 
 // drop removes all of the guild's proposals and returns them.
@@ -420,13 +462,41 @@ func (s *proposalStore) drop(guildID snowflake.ID) []proposal {
 	return dropped
 }
 
+// dropKind removes the guild's proposals of a kind and returns them.
+func (s *proposalStore) dropKind(guildID snowflake.ID, kind botwire.ProposalKind) []proposal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var dropped []proposal
+	s.setGuild(guildID, slices.DeleteFunc(s.guilds[guildID], func(p *proposal) bool {
+		if p.Kind != kind {
+			return false
+		}
+		dropped = append(dropped, *p)
+		return true
+	}))
+	return dropped
+}
+
+// votingGuilds lists the guilds with votes running.
+func (s *proposalStore) votingGuilds() []snowflake.ID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var guildIDs []snowflake.ID
+	for guildID, proposals := range s.guilds {
+		if slices.ContainsFunc(proposals, func(p *proposal) bool { return p.Kind == botwire.ProposalVote }) {
+			guildIDs = append(guildIDs, guildID)
+		}
+	}
+	return guildIDs
+}
+
 // dropUser removes the user's proposals in the guild and returns them.
 func (s *proposalStore) dropUser(guildID snowflake.ID, userID snowflake.ID) []proposal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var dropped []proposal
 	s.setGuild(guildID, slices.DeleteFunc(s.guilds[guildID], func(p *proposal) bool {
-		if p.UserID != userID {
+		if p.UserID != userID || p.Kind != botwire.ProposalDJ {
 			return false
 		}
 		dropped = append(dropped, *p)
@@ -493,11 +563,12 @@ type Ask struct {
 // shows where ask says, and on the website's player either way. It returns the proposal, and false when the same one
 // was waiting already.
 func (b *Bot) Propose(ctx context.Context, command botwire.PlayerCommand, ask Ask) (botwire.Proposal, bool, error) {
-	return b.propose(ctx, command, ask, "")
+	return b.propose(ctx, command, ask, "", botwire.ProposalDJ)
 }
 
-// propose is Propose with a description for commands that don't say it themselves, like adding songs.
-func (b *Bot) propose(ctx context.Context, command botwire.PlayerCommand, ask Ask, description string) (botwire.Proposal, bool, error) {
+// propose is Propose with a description for commands that don't say it themselves, like adding songs, and the kind of
+// proposal to make.
+func (b *Bot) propose(ctx context.Context, command botwire.PlayerCommand, ask Ask, description string, kind botwire.ProposalKind) (botwire.Proposal, bool, error) {
 	player := b.Lavalink.ExistingPlayer(command.GuildID)
 	if player == nil || player.Node == nil {
 		return botwire.Proposal{}, false, playerError(botwire.ErrorNoPlayer, "No player found")
@@ -506,10 +577,12 @@ func (b *Bot) propose(ctx context.Context, command botwire.PlayerCommand, ask As
 	if err != nil {
 		return botwire.Proposal{}, false, err
 	}
+	p.Kind = kind
+	p.key = string(kind) + "|" + p.key
 	p.Token = ask.Token
 	p, created, err := b.proposals.add(p, time.Now())
 	if errors.Is(err, errTooManyProposals) {
-		return botwire.Proposal{}, false, playerError(botwire.ErrorForbidden, "Too many proposals are waiting for a DJ already, try again later")
+		return botwire.Proposal{}, false, playerError(botwire.ErrorForbidden, "Too many things are waiting to be decided already, try again later")
 	}
 	if err != nil || !created {
 		return p.Proposal, false, err
@@ -517,7 +590,11 @@ func (b *Bot) propose(ctx context.Context, command botwire.PlayerCommand, ask As
 	b.proposalSweep.Do(func() { go b.sweepProposals() })
 
 	if ask.Token == "" && ask.ChannelID != 0 {
-		if posted, err := b.Discord.Rest.CreateMessage(ask.ChannelID, ProposalMessage(p.Proposal, b.WebPlayerURL(p.GuildID)), rest.WithCtx(ctx)); err != nil {
+		message := ProposalMessage(p.Proposal, b.WebPlayerURL(p.GuildID))
+		if kind == botwire.ProposalVote {
+			message = b.voteMessage(p)
+		}
+		if posted, err := b.Discord.Rest.CreateMessage(ask.ChannelID, message, rest.WithCtx(ctx)); err != nil {
 			// The DJs can still decide on the website.
 			slog.ErrorContext(ctx, "failed to post proposal", slog.String("guild_id", command.GuildID.String()), tint.Err(err))
 		} else {
@@ -540,7 +617,7 @@ func (b *Bot) ProposeTracks(ctx context.Context, guildID snowflake.ID, userID sn
 	for _, track := range tracks {
 		command.Encoded = append(command.Encoded, track.Encoded)
 	}
-	return b.propose(ctx, command, ask, describeTracks(tracks, source))
+	return b.propose(ctx, command, ask, describeTracks(tracks, source), botwire.ProposalDJ)
 }
 
 // describeTracks says what adding the tracks does, to follow "wants to".
@@ -644,6 +721,18 @@ func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command
 			return proposal{}, err
 		}
 		p.Description = fmt.Sprintf("move %s to position %d in the queue", track.Info.Title, command.To+1)
+	case botwire.ActionQueueSwap:
+		track, err := queueTrack(command.Index)
+		if err != nil {
+			return proposal{}, err
+		}
+		other, err := queueTrack(command.To)
+		if err != nil {
+			return proposal{}, err
+		}
+		p.Description = fmt.Sprintf("swap %s and %s in the queue", track.Info.Title, other.Info.Title)
+	case botwire.ActionQueueDedupe:
+		p.Description = "remove the songs that are in the queue more than once"
 	case botwire.ActionQueueJump:
 		track, err := queueTrack(command.Index)
 		if err != nil {
@@ -788,6 +877,12 @@ func (b *Bot) retarget(ctx context.Context, p proposal) (botwire.PlayerCommand, 
 	if command.Action == botwire.ActionQueueMove {
 		command.To = min(max(command.To, 0), len(encoded)-1)
 	}
+	if command.Action == botwire.ActionQueueSwap && len(p.Targets) > 1 {
+		command.To = relocate(encoded, command.To, p.Targets[1])
+		if command.To < 0 {
+			return command, gone
+		}
+	}
 	return command, nil
 }
 
@@ -820,8 +915,16 @@ func (b *Bot) sweepProposals() {
 			return b.Lavalink.ExistingPlayer(guildID) != nil
 		})
 		for _, p := range expired {
-			b.closeProposal(p, "Expired, no DJ answered in time")
+			if p.Kind == botwire.ProposalVote {
+				b.closeProposal(p, "Not enough votes in time")
+			} else {
+				b.closeProposal(p, "Expired, no DJ answered in time")
+			}
 			b.PlayerChanged(p.GuildID)
+		}
+		// Listeners who leave count no more, so what is left of a vote may be enough now.
+		for _, guildID := range b.proposals.votingGuilds() {
+			b.tallyVotes(guildID)
 		}
 		for _, p := range orphaned {
 			b.closeProposal(p, "The music stopped")

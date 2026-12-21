@@ -277,6 +277,8 @@ type Player struct {
 	Filters lavalink.Filters `json:"filters"`
 	// DJ is the guild's DJ mode, nil when the guild has no DJ role.
 	DJ *DJMode `json:"dj"`
+	// Votes are the votes running about the music, see ProposalVote.
+	Votes []Proposal `json:"votes"`
 }
 
 // DJMode is how the guild's DJ role works right now.
@@ -297,15 +299,32 @@ type Mute struct {
 	Until  time.Time    `json:"until"`
 }
 
-// Proposal is something a non-DJ wants to do to the music, waiting for a DJ.
+// ProposalKind is who decides on a Proposal.
+type ProposalKind string
+
+const (
+	// ProposalDJ waits for a DJ to approve or deny it.
+	ProposalDJ ProposalKind = "dj"
+	// ProposalVote passes once more than half of the listeners voted for it.
+	ProposalVote ProposalKind = "vote"
+)
+
+// Proposal is something someone wants to do to the music: for a non-DJ while DJ mode applies, waiting for a DJ, or
+// something that throws away songs others queued, waiting for the listeners' votes.
 type Proposal struct {
 	ID     string       `json:"id"`
+	Kind   ProposalKind `json:"kind"`
 	UserID snowflake.ID `json:"user_id"`
 	Action PlayerAction `json:"action"`
-	// Description says what happens if a DJ approves, like "skip Never Gonna Give You Up".
+	// Description says what happens if it passes, like "skip Never Gonna Give You Up".
 	Description string    `json:"description"`
 	CreatedAt   time.Time `json:"created_at"`
 	ExpiresAt   time.Time `json:"expires_at"`
+	// Voters are who voted for a vote, who proposed it first. Only the ones still listening count.
+	Voters []snowflake.ID `json:"voters,omitempty"`
+	// Votes counts the Voters still listening, and Needed is how many votes it takes to pass.
+	Votes  int `json:"votes,omitempty"`
+	Needed int `json:"needed,omitempty"`
 }
 
 // Track is a song of a player. Encoded is only set where it is needed to play it, like search results.
@@ -376,6 +395,10 @@ const (
 	ActionQueueRemove PlayerAction = "queue_remove"
 	// ActionQueueMove moves the queue track at Index to To.
 	ActionQueueMove PlayerAction = "queue_move"
+	// ActionQueueSwap swaps the queue tracks at Index and To.
+	ActionQueueSwap PlayerAction = "queue_swap"
+	// ActionQueueDedupe removes the songs that are in the queue more than once, keeping the first.
+	ActionQueueDedupe PlayerAction = "queue_dedupe"
 	// ActionQueueJump plays the queue track at Index right away, skipping the ones before it.
 	ActionQueueJump    PlayerAction = "queue_jump"
 	ActionQueueShuffle PlayerAction = "queue_shuffle"
@@ -393,6 +416,8 @@ const (
 	ActionProposalMute PlayerAction = "proposal_mute"
 	// ActionUnmute lets the muted Target propose again. Only DJs may.
 	ActionUnmute PlayerAction = "unmute"
+	// ActionVote votes for the vote Proposal.
+	ActionVote PlayerAction = "vote"
 	// ActionFilters replaces the filters with Filters.
 	ActionFilters PlayerAction = "filters"
 	// ActionDJMode turns the guild's DJ mode on or off, as Enabled says. Only DJs may.

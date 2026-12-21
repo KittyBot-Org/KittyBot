@@ -126,7 +126,7 @@ func TestProposalStoreDedup(t *testing.T) {
 	if _, created, _ = store.add(testProposal(1, 12, "pause"), now); !created {
 		t.Fatal("expected a different proposal")
 	}
-	if list := store.list(1, now); len(list) != 2 {
+	if list := store.list(1, botwire.ProposalDJ, now); len(list) != 2 {
 		t.Fatalf("list = %d proposals", len(list))
 	}
 	// Once the first expired, the same can be proposed again.
@@ -171,7 +171,7 @@ func TestProposalStoreTake(t *testing.T) {
 	if _, ok = store.take(1, p.ID, now); ok {
 		t.Fatal("took a proposal twice")
 	}
-	if list := store.list(1, now); len(list) != 0 {
+	if list := store.list(1, botwire.ProposalDJ, now); len(list) != 0 {
 		t.Fatalf("list after take = %#v", list)
 	}
 }
@@ -191,7 +191,7 @@ func TestProposalStoreSweep(t *testing.T) {
 	if len(orphaned) != 1 || orphaned[0].ID != gone.ID {
 		t.Fatalf("orphaned = %#v", orphaned)
 	}
-	if list := store.list(1, now.Add(proposalTTL)); len(list) != 1 || list[0].ID != fresh.ID {
+	if list := store.list(1, botwire.ProposalDJ, now.Add(proposalTTL)); len(list) != 1 || list[0].ID != fresh.ID {
 		t.Fatalf("left = %#v", list)
 	}
 
@@ -199,7 +199,7 @@ func TestProposalStoreSweep(t *testing.T) {
 	if len(dropped) != 1 || dropped[0].ID != fresh.ID {
 		t.Fatalf("dropped = %#v", dropped)
 	}
-	if list := store.list(1, now); len(list) != 0 {
+	if list := store.list(1, botwire.ProposalDJ, now); len(list) != 0 {
 		t.Fatalf("list after drop = %#v", list)
 	}
 }
@@ -305,7 +305,7 @@ func TestMute(t *testing.T) {
 	if dropped := store.dropUser(1, 10); len(dropped) != 1 || dropped[0].ID != second.ID {
 		t.Errorf("dropped = %#v", dropped)
 	}
-	if list := store.list(1, now); len(list) != 1 || list[0].ID != other.ID {
+	if list := store.list(1, botwire.ProposalDJ, now); len(list) != 1 || list[0].ID != other.ID {
 		t.Errorf("left = %#v", list)
 	}
 	if store.wait(1, 10, now.Add(mutePause-time.Second)) == nil || store.wait(1, 10, now.Add(mutePause)) != nil {

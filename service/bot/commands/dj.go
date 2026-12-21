@@ -150,6 +150,8 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			command.Index = index
 		case strings.HasPrefix(customID, "/queue/shuffle/"):
 			command.Action = botwire.ActionQueueShuffle
+		case strings.HasPrefix(customID, "/queue/dedupe/"):
+			command.Action = botwire.ActionQueueDedupe
 		case strings.HasPrefix(customID, "/queue/repeat/"):
 			queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, guildID)
 			if err != nil {
@@ -172,16 +174,30 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			return command, gateNone, nil
 		}
 		return command, gatePropose, nil
+
+	case discord.ModalSubmitInteraction:
+		customID := i.Data.CustomID
+		if !strings.HasPrefix(customID, "/queue/move-to/") {
+			return command, gateNone, nil
+		}
+		ref, _, _ := strings.Cut(strings.TrimPrefix(customID, "/queue/move-to/"), "/")
+		moved, err := c.moveCommand(e.Ctx, guildID, e.User().ID, i.Data, ref)
+		if err != nil {
+			// The modal's handler tells what is wrong.
+			return command, gateNone, nil
+		}
+		return moved, gatePropose, nil
 	}
 	return command, gateNone, nil
 }
 
 // OnDJMode lets DJs, and everyone while DJ mode doesn't apply, control the music right away. While it applies,
-// what non-DJs do becomes a proposal, which the reply asks a DJ to approve or deny.
+// what non-DJs do becomes a proposal, which the reply asks a DJ to approve or deny. While it doesn't, what throws away
+// songs others queued becomes a vote of the listeners, see bot.VoteNeeded.
 // Either way only people in the bot's voice channel may change the music, DJs included.
 func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
 	return func(e *handler.InteractionEvent) error {
-		if e.Type() != discord.InteractionTypeApplicationCommand && e.Type() != discord.InteractionTypeComponent {
+		if e.Type() != discord.InteractionTypeApplicationCommand && e.Type() != discord.InteractionTypeComponent && e.Type() != discord.InteractionTypeModalSubmit {
 			return next(e)
 		}
 		command, gate, err := c.controlOf(e)
@@ -193,7 +209,17 @@ func (c *commands) OnDJMode(next handler.Handler) handler.Handler {
 		}
 		roleIDs, permissions := memberOf(e.Member())
 		if c.MayControl(e.Ctx, *e.GuildID(), roleIDs, permissions) {
-			return next(e)
+			if err != nil {
+				return next(e)
+			}
+			needed, voteErr := c.VoteNeeded(e.Ctx, command, func() ([]snowflake.ID, discord.Permissions, error) {
+				return roleIDs, permissions, nil
+			})
+			if voteErr != nil || !needed {
+				return next(e)
+			}
+			result, created, err := c.StartVote(e.Ctx, command, bot.Ask{Token: e.Token()})
+			return e.Respond(discord.InteractionResponseTypeCreateMessage, voteReply(result, created, err, c.WebPlayerURL(*e.GuildID())))
 		}
 		if err != nil {
 			return e.Respond(discord.InteractionResponseTypeCreateMessage, proposalError(err))
@@ -216,6 +242,36 @@ func proposalReply(proposal botwire.Proposal, created bool, err error, webPlayer
 	message := ui.Create(ui.Icon(ui.IconBell) + " Someone asked a DJ to " + proposal.Description + " already.")
 	message.Flags = message.Flags.Add(discord.MessageFlagEphemeral)
 	return message
+}
+
+// voteReply is the reply to an interaction that started a vote: the vote itself, or, for the user alone, what their
+// vote did for the same vote running already.
+func voteReply(result bot.VoteResult, created bool, err error, webPlayer string) discord.MessageCreate {
+	if err != nil && result.Proposal.ID == "" {
+		return proposalError(err)
+	}
+	if created {
+		return bot.VoteMessage(result.Proposal, webPlayer)
+	}
+	return bot.VotedMessage(result)
+}
+
+// OnVote votes for a vote from the button of its message. Only listeners may, and the vote of a DJ or admin passes it.
+func (c *commands) OnVote(e *handler.ComponentEvent) error {
+	guildID := *e.GuildID()
+	if err := c.CheckVoice(guildID, e.User().ID); err != nil {
+		return e.CreateMessage(onlyYou(ui.CreateError(err.Error())))
+	}
+	roleIDs, permissions := memberOf(e.Member())
+	result, err := c.CastVote(e.Ctx, guildID, e.Vars["id"], e.User().ID, c.BypassesVotes(e.Ctx, guildID, roleIDs, permissions), false)
+	if result.Proposal.ID == "" {
+		return e.CreateMessage(onlyYou(proposalError(err)))
+	}
+	if !result.Voted {
+		return e.CreateMessage(bot.VotedMessage(result))
+	}
+	// A failed command shows on the message, so it isn't an error here.
+	return e.UpdateMessage(result.Update)
 }
 
 // mayControl reports whether the member may change the music right away, see bot.Bot.MayControl.

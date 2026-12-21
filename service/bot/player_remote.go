@@ -227,6 +227,9 @@ func (b *Bot) onSettingsChanged(msg *nats.Msg) {
 		return
 	}
 	b.VoiceStatusChanged(changed.GuildID)
+	if settings, err := b.Database.GuildSettings(b.ctx, int64(changed.GuildID)); err == nil && !settings.VotesEnabled {
+		b.VotesChanged(changed.GuildID, false)
+	}
 	// The player shows whether autoplay is on, which follows the guild's default unless someone changed it.
 	b.PlayerChanged(changed.GuildID)
 }
@@ -319,6 +322,7 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	snapshot.VoiceChannelID = b.voiceChannel(guildID, b.Discord.ApplicationID)
 	player := b.Lavalink.ExistingPlayer(guildID)
 	snapshot.DJ = b.djSnapshot(ctx, guildID, player != nil && player.Node != nil)
+	snapshot.Votes = b.voteSnapshot(guildID)
 	if player == nil || player.Node == nil {
 		return snapshot
 	}
@@ -405,6 +409,8 @@ func (b *Bot) onPlayerCommand(ctx context.Context, command botwire.PlayerCommand
 		message, err = b.remoteDecide(ctx, command)
 	case botwire.ActionUnmute:
 		message, err = b.remoteUnmute(ctx, command)
+	case botwire.ActionVote:
+		message, err = b.remoteVote(ctx, command)
 	case botwire.ActionDJMode:
 		message, err = b.remoteDJMode(ctx, command)
 	default:
@@ -561,15 +567,28 @@ func (b *Bot) remoteControl(ctx context.Context, command botwire.PlayerCommand) 
 	if err != nil {
 		return "", err
 	}
-	if mayControl {
-		return b.RunPlayerCommand(ctx, command)
-	}
-
-	// Voice channels have a text chat, where the DJs listening see the question.
+	// Voice channels have a text chat, where the DJs or the listeners see the question.
 	var channelID snowflake.ID
 	if voiceState, ok := b.Discord.Caches.VoiceState(command.GuildID, b.Discord.ApplicationID); ok && voiceState.ChannelID != nil {
 		channelID = *voiceState.ChannelID
 	}
+	if mayControl {
+		needed, err := b.VoteNeeded(ctx, command, func() ([]snowflake.ID, discord.Permissions, error) {
+			return b.remoteMember(ctx, command.GuildID, command.UserID)
+		})
+		if err != nil {
+			return "", err
+		}
+		if !needed {
+			return b.RunPlayerCommand(ctx, command)
+		}
+		result, created, err := b.StartVote(ctx, command, Ask{ChannelID: channelID})
+		if err != nil {
+			return "", err
+		}
+		return votedMessage(result, created), nil
+	}
+
 	proposal, created, err := b.Propose(ctx, command, Ask{ChannelID: channelID})
 	if err != nil {
 		return "", err
@@ -610,6 +629,38 @@ func (b *Bot) remoteDecide(ctx context.Context, command botwire.PlayerCommand) (
 		return decision.Message, nil
 	}
 	return "Approved the proposal to " + decision.Proposal.Description, nil
+}
+
+// remoteVote votes for a vote, for the listeners only. The vote of a DJ or admin passes it.
+func (b *Bot) remoteVote(ctx context.Context, command botwire.PlayerCommand) (string, error) {
+	if err := b.CheckVoice(command.GuildID, command.UserID); err != nil {
+		return "", err
+	}
+	roleIDs, permissions, err := b.remoteMember(ctx, command.GuildID, command.UserID)
+	if err != nil {
+		return "", err
+	}
+	result, err := b.CastVote(ctx, command.GuildID, command.Proposal, command.UserID, b.BypassesVotes(ctx, command.GuildID, roleIDs, permissions), true)
+	if err != nil {
+		return "", err
+	}
+	return votedMessage(result, false), nil
+}
+
+// votedMessage says what starting or voting for a vote did, for the website.
+func votedMessage(result VoteResult, created bool) string {
+	vote := result.Proposal
+	switch {
+	case created:
+		return fmt.Sprintf("Started a vote to %s, it needs %d votes", vote.Description, vote.Needed)
+	case result.Passed && result.Message != "":
+		return result.Message
+	case result.Passed:
+		return "The vote to " + vote.Description + " passed"
+	case !result.Voted:
+		return fmt.Sprintf("You voted to %s already, %d of %d votes", vote.Description, vote.Votes, vote.Needed)
+	}
+	return fmt.Sprintf("Voted to %s, %d of %d votes", vote.Description, vote.Votes, vote.Needed)
 }
 
 // remoteUnmute lets someone a DJ muted propose again, for DJs only.
@@ -756,6 +807,22 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 
 	case botwire.ActionQueueMove:
 		return "", b.moveQueueTrack(ctx, player.Node, guildID, command.Index, command.To)
+
+	case botwire.ActionQueueSwap:
+		if command.Index == command.To {
+			return "", nil
+		}
+		if err = SwapQueueTracks(ctx, player.Node, guildID, command.Index, command.To); err != nil {
+			return "", err
+		}
+		return "Swapped the songs", nil
+
+	case botwire.ActionQueueDedupe:
+		removed, err := DedupeQueue(ctx, player.Node, guildID)
+		if err != nil {
+			return "", err
+		}
+		return dedupedMessage(removed), nil
 
 	case botwire.ActionQueueJump:
 		if command.Index < 0 {

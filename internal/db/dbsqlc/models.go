@@ -28,6 +28,7 @@ type Guild struct {
 	DjModeEnabled          bool
 	VoiceStatusEnabled     bool
 	AutoplayEnabled        bool
+	VotesEnabled           bool
 }
 
 type GuildTag struct {

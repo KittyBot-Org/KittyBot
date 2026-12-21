@@ -213,6 +213,8 @@ type settings struct {
 	VoiceStatusEnabled bool `json:"voice_status_enabled"`
 	// AutoplayEnabled is whether new players queue similar songs once their queue runs out.
 	AutoplayEnabled bool `json:"autoplay_enabled"`
+	// VotesEnabled makes skipping, stopping and the like a vote of the listeners while DJ mode doesn't apply.
+	VotesEnabled bool `json:"votes_enabled"`
 }
 
 func newSettings(guild dbsqlc.Guild) settings {
@@ -228,6 +230,7 @@ func newSettings(guild dbsqlc.Guild) settings {
 		DJModeEnabled:          guild.DjModeEnabled,
 		VoiceStatusEnabled:     guild.VoiceStatusEnabled,
 		AutoplayEnabled:        guild.AutoplayEnabled,
+		VotesEnabled:           guild.VotesEnabled,
 	}
 }
 
@@ -262,6 +265,7 @@ type settingsUpdate struct {
 	DJModeEnabled          *bool      `json:"dj_mode_enabled"`
 	VoiceStatusEnabled     *bool      `json:"voice_status_enabled"`
 	AutoplayEnabled        *bool      `json:"autoplay_enabled"`
+	VotesEnabled           *bool      `json:"votes_enabled"`
 }
 
 func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, current *session, _ login, guild guildAccess) {
@@ -331,6 +335,9 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 	if update.AutoplayEnabled != nil {
 		stored.AutoplayEnabled = *update.AutoplayEnabled
 	}
+	if update.VotesEnabled != nil {
+		stored.VotesEnabled = *update.VotesEnabled
+	}
 	if err = s.Database.UpdateGuild(r.Context(), dbsqlc.UpdateGuildParams{
 		ID:                     stored.ID,
 		AnnouncementChannelID:  stored.AnnouncementChannelID,
@@ -344,6 +351,7 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 		DjModeEnabled:          stored.DjModeEnabled,
 		VoiceStatusEnabled:     stored.VoiceStatusEnabled,
 		AutoplayEnabled:        stored.AutoplayEnabled,
+		VotesEnabled:           stored.VotesEnabled,
 	}); err != nil {
 		slog.ErrorContext(r.Context(), "failed to save settings", tint.Err(err))
 		writeError(w, http.StatusInternalServerError, "Failed to save the settings")

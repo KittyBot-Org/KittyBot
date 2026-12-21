@@ -96,11 +96,13 @@ func settingsPanel(settings dbsqlc.Guild, notice string, changed string) []disco
 					WithAccessory(toggle("role_saver_enabled", settings.RoleSaverEnabled)),
 			),
 			group(settingsMusic,
-				fmt.Sprintf("DJ mode %s · Autoplay %s · Voice channel status %s", onOff(settings.DjModeEnabled), onOff(settings.AutoplayEnabled), onOff(settings.VoiceStatusEnabled)),
+				fmt.Sprintf("DJ mode %s · Votes %s · Autoplay %s · Voice channel status %s", onOff(settings.DjModeEnabled), onOff(settings.VotesEnabled), onOff(settings.AutoplayEnabled), onOff(settings.VoiceStatusEnabled)),
 				discord.NewTextDisplay("**DJ role**\n-# Who approves what others do to the music while DJ mode is on"),
 				discord.NewActionRow(djRole),
 				discord.NewSection(discord.NewTextDisplay("**DJ mode** · "+onOff(settings.DjModeEnabled)+"\n-# While a DJ is in the voice channel, others propose what to do to the music and a DJ approves it")).
 					WithAccessory(toggle("dj_mode_enabled", settings.DjModeEnabled)),
+				discord.NewSection(discord.NewTextDisplay("**Votes** · "+onOff(settings.VotesEnabled)+"\n-# Without DJ mode, skipping, stopping and clearing songs others queued needs most of the listeners to agree")).
+					WithAccessory(toggle("votes_enabled", settings.VotesEnabled)),
 				discord.NewSection(discord.NewTextDisplay("**Autoplay** · "+onOff(settings.AutoplayEnabled)+"\n-# Whether the player starts with autoplay on, which queues similar songs when the queue runs out")).
 					WithAccessory(toggle("autoplay_enabled", settings.AutoplayEnabled)),
 				discord.NewSection(discord.NewTextDisplay("**Voice channel status** · "+onOff(settings.VoiceStatusEnabled)+"\n-# Shows the playing song as the voice channel's status. Needs the Set Voice Channel Status permission")).
@@ -136,6 +138,7 @@ var settingGroups = map[string]settingsGroup{
 	"dj_mode_enabled":           settingsMusic,
 	"voice_status_enabled":      settingsMusic,
 	"autoplay_enabled":          settingsMusic,
+	"votes_enabled":             settingsMusic,
 	"moderation_log_channel_id": settingsModeration,
 }
 
@@ -164,6 +167,7 @@ var settingLabels = map[string]string{
 	"dj_mode_enabled":           "DJ mode",
 	"voice_status_enabled":      "Voice channel status",
 	"autoplay_enabled":          "Autoplay",
+	"votes_enabled":             "Votes",
 	"join_message":              "Join",
 	"leave_message":             "Leave",
 }
@@ -184,6 +188,7 @@ func (c *commands) OnSettingsToggle(e *handler.ComponentEvent) error {
 		"dj_mode_enabled":        settings.DjModeEnabled,
 		"voice_status_enabled":   settings.VoiceStatusEnabled,
 		"autoplay_enabled":       settings.AutoplayEnabled,
+		"votes_enabled":          settings.VotesEnabled,
 	}[column]
 	label := settingLabels[column]
 	if column != "dj_mode_enabled" {
@@ -201,6 +206,9 @@ func (c *commands) OnSettingsToggle(e *handler.ComponentEvent) error {
 	}
 	if column == "autoplay_enabled" {
 		c.PlayerChanged(*e.GuildID())
+	}
+	if column == "votes_enabled" {
+		c.VotesChanged(*e.GuildID(), enabled)
 	}
 	return nil
 }

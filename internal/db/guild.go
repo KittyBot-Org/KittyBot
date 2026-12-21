@@ -46,6 +46,8 @@ func (d *DB) SetGuildColumn(ctx context.Context, guildID int64, column string, v
 		settings.VoiceStatusEnabled, err = boolValue(value)
 	case "autoplay_enabled":
 		settings.AutoplayEnabled, err = boolValue(value)
+	case "votes_enabled":
+		settings.VotesEnabled, err = boolValue(value)
 	default:
 		return fmt.Errorf("unknown guild column %s", column)
 	}
@@ -65,6 +67,7 @@ func (d *DB) SetGuildColumn(ctx context.Context, guildID int64, column string, v
 		DjModeEnabled:          settings.DjModeEnabled,
 		VoiceStatusEnabled:     settings.VoiceStatusEnabled,
 		AutoplayEnabled:        settings.AutoplayEnabled,
+		VotesEnabled:           settings.VotesEnabled,
 	})
 }
 

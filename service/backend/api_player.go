@@ -67,6 +67,11 @@ func (s *Server) newPlayerView(r *http.Request, guildID snowflake.ID, userID sno
 		view.Users[track.RequesterID.String()] = s.userInfoOf(r, track.RequesterID)
 	}
 	addUser(player.Track)
+	for _, vote := range player.Votes {
+		if _, ok := view.Users[vote.UserID.String()]; !ok {
+			view.Users[vote.UserID.String()] = s.userInfoOf(r, vote.UserID)
+		}
+	}
 	if player.DJ != nil {
 		userIDs := make([]snowflake.ID, 0, len(player.DJ.Proposals)+len(player.DJ.Muted))
 		for _, proposal := range player.DJ.Proposals {
@@ -294,6 +299,8 @@ var playerActions = map[botwire.PlayerAction]bool{
 	botwire.ActionVolume:          true,
 	botwire.ActionQueueRemove:     true,
 	botwire.ActionQueueMove:       true,
+	botwire.ActionQueueSwap:       true,
+	botwire.ActionQueueDedupe:     true,
 	botwire.ActionQueueJump:       true,
 	botwire.ActionQueueShuffle:    true,
 	botwire.ActionQueueClear:      true,
@@ -304,6 +311,7 @@ var playerActions = map[botwire.PlayerAction]bool{
 	botwire.ActionProposalDeny:    true,
 	botwire.ActionProposalMute:    true,
 	botwire.ActionUnmute:          true,
+	botwire.ActionVote:            true,
 	botwire.ActionFilters:         true,
 	botwire.ActionDJMode:          true,
 	botwire.ActionAutoplay:        true,

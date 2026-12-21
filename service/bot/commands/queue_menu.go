@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/disgoorg/lavaqueue-plugin"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
@@ -49,7 +51,8 @@ func (c *commands) queueList(ctx context.Context, guildID snowflake.ID, page int
 		options = append(options, ui.Option(fmt.Sprintf("%d. %s", i+1, track.Info.Title), trackRef(i, track), track.Info.Author))
 	}
 	list.Selects = []ui.ListSelect{
-		{CustomID: fmt.Sprintf("/queue/jump/%d", page), Placeholder: "Play a song now", Options: options},
+		{CustomID: fmt.Sprintf("/queue/jump/%d", page), Placeholder: "Skip to a song", Options: options},
+		{CustomID: fmt.Sprintf("/queue/move/%d", page), Placeholder: "Move or swap a song", Options: options},
 		{CustomID: fmt.Sprintf("/queue/remove/%d", page), Placeholder: "Remove a song", Options: options},
 	}
 	list.Buttons = []discord.ActionRowSubComponent{
@@ -62,6 +65,10 @@ func (c *commands) queueList(ctx context.Context, guildID snowflake.ID, page int
 			WithEmoji(ui.Emoji(ui.IconNext)),
 	}
 	list.More = []discord.MenuActionItemComponent{
+		discord.NewDefaultMenuActionItem("Remove duplicates", fmt.Sprintf("/queue/dedupe/%d", page)).
+			WithDescription("Removes the songs that are in the queue twice, keeping the first").
+			WithEmoji(ui.Emoji(ui.IconClear)).
+			WithDisabled(len(bot.DuplicateIndices(queue.Tracks)) == 0),
 		discord.NewDangerMenuActionItem("Clear", fmt.Sprintf("/queue/clear-ask/%d", page)).
 			WithDescription("Removes every song from the queue").
 			WithEmoji(ui.Emoji(ui.IconClear)).
@@ -311,4 +318,104 @@ func selected(e *handler.ComponentEvent) string {
 		return data.Values[0]
 	}
 	return ""
+}
+
+// moveRef names a queue track in the custom id of the modal that moves it. Unlike trackRef it has no slashes, which
+// the modal's route can't take, and stays short: the position and a hash of the song.
+func moveRef(index int, track lavalink.Track) string {
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(track.Info.SourceName + ":" + track.Info.Identifier))
+	return fmt.Sprintf("%d-%08x", index, hash.Sum32())
+}
+
+// findMoveRef returns the position of the track a moveRef names, or -1 when it's not in tracks any more.
+func findMoveRef(tracks []lavalink.Track, ref string) int {
+	indexText, _, _ := strings.Cut(ref, "-")
+	if index, err := strconv.Atoi(indexText); err == nil && index >= 0 && index < len(tracks) && moveRef(index, tracks[index]) == ref {
+		return index
+	}
+	_, hash, _ := strings.Cut(ref, "-")
+	for i, track := range tracks {
+		if _, trackHash, _ := strings.Cut(moveRef(i, track), "-"); trackHash == hash {
+			return i
+		}
+	}
+	return -1
+}
+
+// OnQueueMoveSelect asks where to move the song picked in the queue menu, or which song to swap it with.
+func (c *commands) OnQueueMoveSelect(e *handler.ComponentEvent) error {
+	guildID := *e.GuildID()
+	queue, err := lavaqueue.GetQueue(e.Ctx, c.Lavalink.ExistingPlayer(guildID).Node, guildID)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	index := findTrackRef(queue.Tracks, selected(e))
+	if index < 0 {
+		return c.updateQueueList(e, "That song isn't in the queue any more")
+	}
+	track := queue.Tracks[index]
+	return e.Modal(discord.NewModalCreate(fmt.Sprintf("/queue/move-to/%s/%d", moveRef(index, track), pageVar(e.Vars)), "Move "+ui.Trim(track.Info.Title, 40),
+		discord.NewLabel("Position", discord.NewShortTextInput("position").
+			WithPlaceholder(fmt.Sprintf("1 to %d, it is at %d now", len(queue.Tracks), index+1)).
+			WithMaxLength(6)),
+		discord.NewLabel("Move or swap", discord.NewRadioGroup("mode",
+			discord.NewRadioGroupOption("move", "Move it there").WithDescription("The songs in between shift by one").WithDefault(true),
+			discord.NewRadioGroupOption("swap", "Swap it with the song there"),
+		)),
+	))
+}
+
+// moveCommand is the move or swap the modal of OnQueueMoveSelect asks for.
+func (c *commands) moveCommand(ctx context.Context, guildID snowflake.ID, userID snowflake.ID, data discord.ModalSubmitInteractionData, ref string) (botwire.PlayerCommand, error) {
+	command := botwire.PlayerCommand{GuildID: guildID, UserID: userID, Action: botwire.ActionQueueMove}
+	queue, err := lavaqueue.GetQueue(ctx, c.Lavalink.ExistingPlayer(guildID).Node, guildID)
+	if err != nil {
+		return command, err
+	}
+	command.Index = findMoveRef(queue.Tracks, ref)
+	if command.Index < 0 {
+		return command, &botwire.Error{Code: botwire.ErrorNotFound, Message: "That song isn't in the queue any more"}
+	}
+	position, err := strconv.Atoi(strings.TrimSpace(data.Text("position")))
+	if err != nil || position < 1 {
+		return command, &botwire.Error{Code: botwire.ErrorBadRequest, Message: fmt.Sprintf("Type a position from 1 to %d", len(queue.Tracks))}
+	}
+	command.To = min(position, len(queue.Tracks)) - 1
+	if mode, _ := data.OptRadioGroupValue("mode"); mode == "swap" {
+		command.Action = botwire.ActionQueueSwap
+	}
+	return command, nil
+}
+
+// OnQueueMoveModal moves or swaps a song of the queue, from the modal of OnQueueMoveSelect.
+func (c *commands) OnQueueMoveModal(e *handler.ModalEvent) error {
+	command, err := c.moveCommand(e.Ctx, *e.GuildID(), e.User().ID, e.Data, e.Vars["ref"])
+	if err != nil {
+		return e.CreateMessage(proposalError(err))
+	}
+	notice := "That song is there already"
+	if command.Index != command.To {
+		if _, err = c.RunPlayerCommand(e.Ctx, command); err != nil {
+			return e.CreateMessage(proposalError(err))
+		}
+		notice = fmt.Sprintf("Moved the song to %d", command.To+1)
+		if command.Action == botwire.ActionQueueSwap {
+			notice = fmt.Sprintf("Swapped the songs at %d and %d", command.Index+1, command.To+1)
+		}
+	}
+	list, err := c.queueList(e.Ctx, *e.GuildID(), pageVar(e.Vars), notice)
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
+	}
+	return e.UpdateMessage(ui.UpdateList(list))
+}
+
+// OnQueueDedupe removes the songs that are in the queue twice, keeping the first.
+func (c *commands) OnQueueDedupe(e *handler.ComponentEvent) error {
+	notice, err := c.RunPlayerCommand(e.Ctx, botwire.PlayerCommand{GuildID: *e.GuildID(), UserID: e.User().ID, Action: botwire.ActionQueueDedupe})
+	if err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to remove the duplicates", err))
+	}
+	return c.updateQueueList(e, notice)
 }

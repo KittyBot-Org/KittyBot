@@ -92,6 +92,8 @@ func New(b *bot.Bot) handler.Router {
 	// The approve and deny buttons of a proposal, which non-DJs make while DJ mode applies.
 	router.Component("/dj/proposal/{id}/{decision}", cmds.OnProposalDecision)
 	router.Component("/dj/unmute/{user}", cmds.OnUnmute)
+	// The vote button of a vote, which skipping and the like become while enough people listen.
+	router.Component("/vote/{id}", cmds.OnVote)
 	// Saving the filters changes nothing about the music, so DJ mode doesn't matter.
 	router.Component("/filter/save", cmds.OnFilterSave)
 	router.Modal("/filter/save", cmds.OnFilterSaveModal)
@@ -115,6 +117,9 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/page/{page}", cmds.OnQueuePage)
 		r.Component("/jump/{page}", cmds.OnQueueJump)
 		r.Component("/remove/{page}", cmds.OnQueueRemoveSelect)
+		r.Component("/move/{page}", cmds.OnQueueMoveSelect)
+		r.Modal("/move-to/{ref}/{page}", cmds.OnQueueMoveModal)
+		r.Component("/dedupe/{page}", cmds.OnQueueDedupe)
 		r.Component("/shuffle/{page}", cmds.OnQueueShuffleButton)
 		r.Component("/repeat/{page}", cmds.OnQueueRepeatButton)
 		r.Component("/autoplay/{page}", cmds.OnQueueAutoplayButton)

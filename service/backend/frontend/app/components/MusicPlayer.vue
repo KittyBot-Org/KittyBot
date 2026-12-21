@@ -34,6 +34,22 @@ const djStatus = computed(() => {
   return isDJ.value ? "You're listening as a DJ, so what others do to the music needs a DJ's approval." : "A DJ is listening, so what you do to the music is sent to them to approve.";
 });
 const muted = computed(() => dj.value?.muted ?? []);
+// Votes: skipping, stopping and the like become a vote of the listeners while enough people listen. A DJ's or admin's
+// vote passes one.
+const votes = computed(() => player.value?.votes ?? []);
+const votedFor = (vote: Proposal) => !!me.value && !!vote.voters?.includes(me.value.user.id);
+// The queue has songs that are in it twice, which removing duplicates takes out.
+const hasDuplicates = computed(() => {
+  const seen = new Set<string>();
+  return (player.value?.queue ?? []).some((item) => {
+    const key = `${item.source_name}:${item.uri ?? item.title}`;
+    if (seen.has(key)) {
+      return true;
+    }
+    seen.add(key);
+    return false;
+  });
+});
 function proposer(proposal: { user_id: string }) {
   return view.value?.users[proposal.user_id];
 }
@@ -469,6 +485,30 @@ async function removeLiked(id: number) {
               <p class="text-sm text-muted">Search for a song below, or paste a link, to start the music.</p>
             </div>
           </UCard>
+          <UCard v-if="votes.length">
+            <template #header>
+              <h2 class="font-semibold">Votes</h2>
+            </template>
+            <ul class="space-y-2">
+              <li v-for="vote in votes" :key="vote.id" class="flex items-center gap-3">
+                <UAvatar :src="proposer(vote)?.avatar_url" :alt="proposer(vote)?.name ?? 'Someone'" size="sm" />
+                <p class="min-w-0 flex-1 text-sm">
+                  <span class="font-medium">{{ proposer(vote)?.name ?? "Someone" }}</span> wants to {{ vote.description }}
+                  <span class="text-muted"> · {{ vote.votes ?? 0 }} of {{ vote.needed ?? 0 }} votes, until {{ clock(vote.expires_at) }}</span>
+                </p>
+                <UButton
+                  size="xs"
+                  color="success"
+                  variant="subtle"
+                  icon="i-lucide-thumbs-up"
+                  :label="votedFor(vote) ? 'Voted' : 'Vote yes'"
+                  :disabled="votedFor(vote) || !inBotChannel || pending"
+                  @click="command('vote', { proposal: vote.id })"
+                />
+              </li>
+            </ul>
+            <p class="mt-3 text-xs text-muted">Everyone in the voice channel can vote. It passes once more than half of them voted for it.</p>
+          </UCard>
           <UCard v-if="dj && (isDJ || dj.active || proposals.length)">
             <template #header>
               <div class="flex items-center justify-between gap-2">
@@ -634,7 +674,10 @@ async function removeLiked(id: number) {
           <UCard class="xl:absolute xl:inset-0 xl:flex xl:flex-col" :ui="{ body: 'xl:flex xl:min-h-0 xl:flex-1 xl:flex-col' }">
             <div class="mb-4 flex items-center justify-between gap-2 border-b border-default">
               <UTabs v-model="list" :items="lists" :content="false" variant="link" :ui="{ list: 'border-b-0' }" />
-              <UButton v-if="list === 'queue' && player?.queue.length" size="xs" color="neutral" variant="ghost" icon="i-lucide-shuffle" label="Shuffle" :disabled="!inBotChannel || pending" @click="command('queue_shuffle')" />
+              <div v-if="list === 'queue' && player?.queue.length" class="flex gap-1">
+                <UButton v-if="hasDuplicates" size="xs" color="neutral" variant="ghost" icon="i-lucide-copy-minus" label="Remove duplicates" :disabled="!inBotChannel || pending" @click="command('queue_dedupe')" />
+                <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-shuffle" label="Shuffle" :disabled="!inBotChannel || pending" @click="command('queue_shuffle')" />
+              </div>
               <UButton v-else-if="list === 'history' && player?.history.length" size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" label="Clear" :disabled="!inBotChannel || pending" @click="command('history_clear')" />
             </div>
             <div v-if="list === 'queue'" class="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">

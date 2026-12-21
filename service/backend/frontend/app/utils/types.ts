@@ -130,6 +130,7 @@ export interface Settings {
   dj_mode_enabled: boolean;
   voice_status_enabled: boolean;
   autoplay_enabled: boolean;
+  votes_enabled: boolean;
 }
 
 export interface SettingsResponse {
@@ -273,6 +274,8 @@ export interface Player {
   filters: Filters;
   // dj is the server's DJ mode, null when it has no DJ role.
   dj: DJMode | null;
+  // votes are the votes running about the music: skipping and the like, while enough people listen.
+  votes: Proposal[];
 }
 
 // Lyrics are a song's lyrics. Synced lyrics have lines with when each is sung, in milliseconds into the song.
@@ -332,12 +335,18 @@ export interface Mute {
 
 export interface Proposal {
   id: string;
+  // kind is who decides: a DJ, or the listeners' votes.
+  kind: "dj" | "vote";
   user_id: string;
   action: string;
-  // description says what happens if a DJ approves, like "skip Never Gonna Give You Up".
+  // description says what happens if it passes, like "skip Never Gonna Give You Up".
   description: string;
   created_at: string;
   expires_at: string;
+  // For votes: who voted, how many of them still listen, and how many it takes.
+  voters?: string[];
+  votes?: number;
+  needed?: number;
 }
 
 export interface PlayerView {

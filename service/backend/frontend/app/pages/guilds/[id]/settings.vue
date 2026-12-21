@@ -95,6 +95,7 @@ const leavePlaceholders = [
             label="DJ mode"
             description="Needs a DJ role. DJs can also turn it off and on from the player, or with /player dj-mode."
           />
+          <USwitch v-model="form.votes_enabled" label="Votes" description="While DJ mode doesn't apply, skipping, stopping, clearing the queue and removing songs someone else queued needs more than half of the listeners to agree once three or more people listen. DJs and admins don't need a vote, and neither does skipping or removing your own songs." />
           <USwitch v-model="form.autoplay_enabled" label="Autoplay" description="When the queue runs out, keep the music going with songs like the last one. Anyone who controls the player can turn it off and on until the music stops, from the player or with /player autoplay." />
           <USwitch v-model="form.voice_status_enabled" label="Voice channel status" description="Show the playing song as the status of the voice channel. KittyBot needs the Set Voice Channel Status permission, and leaves a status someone else set alone." />
         </div>

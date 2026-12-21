@@ -21,6 +21,7 @@ A cute Discord bot for music, tags and moderation, with a website to control it 
 - **Autoplay**: when the queue runs out, songs like the last one keep the music going.
 - **Lyrics**: `/lyrics` shows a song's lyrics, and the web player follows synced lyrics karaoke-style.
 - **DJ mode**: while a DJ is in the call, what others want to change becomes a proposal the DJ approves.
+- **Votes**: without DJ mode, skipping, stopping or clearing songs someone else queued needs most of the call to agree.
 - **Welcome messages**: greet members when they join and say goodbye when they leave.
 - **Role saver**: members get their roles back when they rejoin.
 
