@@ -24,6 +24,9 @@ const stats = computed(() =>
       ]
     : [],
 );
+
+// The bot lists that draw an image of KittyBot, which links to voting there.
+const widgets = computed(() => config.value?.votes?.filter((vote) => vote.widget) ?? []);
 </script>
 
 <template>
@@ -62,6 +65,11 @@ const stats = computed(() =>
         <div class="flex flex-wrap justify-center gap-3">
           <UButton v-if="config?.support_invite" to="/support" external icon="i-simple-icons-discord" label="Support server" />
           <UButton v-for="vote in config?.votes ?? []" :key="vote.url" :to="vote.url" target="_blank" color="neutral" variant="subtle" icon="i-lucide-heart" :label="`Vote on ${vote.name}`" />
+        </div>
+        <div v-if="widgets.length" class="mt-2 flex flex-wrap items-center justify-center gap-4">
+          <a v-for="vote in widgets" :key="vote.url" :href="vote.url" target="_blank" rel="noopener">
+            <img :src="vote.widget" :alt="`KittyBot on ${vote.name}`" loading="lazy" class="h-auto max-w-full">
+          </a>
         </div>
       </div>
     </UContainer>

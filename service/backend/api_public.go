@@ -20,6 +20,7 @@ import (
 	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/commandinfo"
 	"github.com/kittybot-org/kittybot/internal/gatewaywire"
+	"github.com/kittybot-org/kittybot/internal/votelinks"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -53,7 +54,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"application_id": s.ApplicationID.String(),
 		"support_invite": s.Config.Links.SupportInvite,
-		"votes":          s.Config.Links.Votes(),
+		"votes":          votelinks.WithWidgets(s.Config.Links.Votes(), s.ApplicationID.String()),
 		"source_url":     s.Config.Links.SourceURL,
 		"version":        s.Version,
 		"commit":         s.Commit,

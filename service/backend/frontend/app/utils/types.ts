@@ -17,8 +17,8 @@ export interface Me {
 export interface SiteConfig {
   application_id: string;
   support_invite: string;
-  // The bot lists' vote pages, named after their site like top.gg.
-  votes: { name: string; url: string }[];
+  // The bot lists' vote pages, named after their site like top.gg, with the image the bot list draws of the bot.
+  votes: { name: string; url: string; widget?: string }[];
   source_url: string;
   version: string;
   commit: string;
