@@ -14,6 +14,8 @@ type Player struct {
 	Paused bool
 	// Like adds a button to add the playing track to the liked songs.
 	Like bool
+	// Lyrics adds a button that shows the playing track's lyrics.
+	Lyrics bool
 	// WebPlayer is the link to the server's player on the website, which gets a button when set.
 	WebPlayer string
 }
@@ -66,6 +68,11 @@ func (p Player) more() discord.OverflowMenuComponent {
 		song = append(song, discord.NewDefaultMenuActionItem("Like", "/liked-songs/add").
 			WithDescription("Adds the song to your liked songs").
 			WithEmoji(Emoji(IconLike)))
+	}
+	if p.Lyrics {
+		song = append(song, discord.NewDefaultMenuActionItem("Lyrics", "/player/lyrics").
+			WithDescription("Shows the song's lyrics, only to you").
+			WithEmoji(Emoji(IconMusic)))
 	}
 	if p.WebPlayer != "" {
 		song = append(song, WebPlayerItem(p.WebPlayer))

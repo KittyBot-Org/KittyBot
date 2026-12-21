@@ -152,6 +152,17 @@ var playerCommand = discord.SlashCommandCreate{
 			},
 		},
 		discord.ApplicationCommandOptionSubCommand{
+			Name:        "autoplay",
+			Description: "Turns queueing similar songs when the queue runs out on or off, until the music is stopped",
+			Options: []discord.ApplicationCommandOption{
+				discord.ApplicationCommandOptionBool{
+					Name:        "enabled",
+					Description: "Whether to queue similar songs when the queue runs out",
+					Required:    true,
+				},
+			},
+		},
+		discord.ApplicationCommandOptionSubCommand{
 			Name:        "muted",
 			Description: "Shows who DJs muted, so they can't ask for anything, and lets DJs unmute them",
 		},
@@ -225,6 +236,9 @@ func (c *commands) OnPlayerNowPlaying(_ discord.SlashCommandInteractionData, e *
 	if c.TimeoutOff(*e.GuildID()) {
 		timeout = " · Timeout off"
 	}
+	if c.Autoplay(e.Ctx, *e.GuildID()) {
+		timeout += " · Autoplay on"
+	}
 	content += fmt.Sprintf("\n-# "+ui.Icon(ui.IconVolume)+" %d%% · %d songs in queue%s%s", player.Volume, len(queue.Tracks), loop, timeout)
 
 	view.Content = content
@@ -271,6 +285,22 @@ func (c *commands) OnPlayerTimeout(data discord.SlashCommandInteractionData, e *
 		return e.CreateMessage(ui.Create("Turned the timeout on. When everyone leaves, I pause the music and leave after 5 minutes."))
 	}
 	return e.CreateMessage(ui.Create("Turned the timeout off. The music keeps playing when everyone leaves, until someone stops it."))
+}
+
+// OnPlayerAutoplay turns on or off that similar songs are queued once the queue runs out, until the player ends.
+func (c *commands) OnPlayerAutoplay(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	enabled := data.Bool("enabled")
+	if err := c.SetAutoplay(e.Ctx, *e.GuildID(), enabled); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to change autoplay", err))
+	}
+	return e.CreateMessage(ui.Create(autoplayNotice(enabled)))
+}
+
+func autoplayNotice(enabled bool) string {
+	if enabled {
+		return "Turned autoplay on. When the queue runs out, I queue songs like the last one."
+	}
+	return "Turned autoplay off. The music stops when the queue runs out."
 }
 
 // skippedLast answers skipping a song with nothing queued after it.

@@ -27,6 +27,7 @@ type Guild struct {
 	ModerationLogChannelID int64
 	DjModeEnabled          bool
 	VoiceStatusEnabled     bool
+	AutoplayEnabled        bool
 }
 
 type GuildTag struct {
@@ -51,6 +52,11 @@ type PlayHistory struct {
 	UserID   int64
 	PlayedAt pgtype.Timestamp
 	Track    []byte
+}
+
+type PlayerAutoplay struct {
+	GuildID int64
+	Enabled bool
 }
 
 type PlaylistTrack struct {

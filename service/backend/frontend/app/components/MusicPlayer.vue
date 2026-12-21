@@ -66,6 +66,14 @@ const queueTypes: { value: QueueType; icon: string; label: string }[] = [
   { value: "repeat_track", icon: "i-lucide-repeat-1", label: "Repeat song" },
 ];
 const queueType = computed(() => queueTypes.find((type) => type.value === player.value?.queue_type) ?? queueTypes[0]!);
+// Autoplay queues songs like the last one when the queue runs out.
+function toggleAutoplay() {
+  command("autoplay", { enabled: !player.value?.autoplay });
+}
+
+// The lyrics open under the controls, and follow the song when they're synced.
+const lyricsOpen = ref(false);
+
 function cycleQueueType() {
   const index = queueTypes.findIndex((type) => type.value === queueType.value.value);
   command("queue_type", { queue_type: queueTypes[(index + 1) % queueTypes.length]!.value });
@@ -386,6 +394,18 @@ async function removeLiked(id: number) {
                       @click="cycleQueueType"
                     />
                   </UTooltip>
+                  <UTooltip :text="player?.autoplay ? 'Autoplay on: similar songs play when the queue runs out' : 'Autoplay off'">
+                    <UButton
+                      icon="i-lucide-infinity"
+                      :color="player?.autoplay ? 'primary' : 'neutral'"
+                      variant="ghost"
+                      size="lg"
+                      :aria-label="player?.autoplay ? 'Turn autoplay off' : 'Turn autoplay on'"
+                      :aria-pressed="!!player?.autoplay"
+                      :disabled="!inBotChannel || pending"
+                      @click="toggleAutoplay"
+                    />
+                  </UTooltip>
                   <UTooltip text="Like">
                     <UButton icon="i-lucide-heart" color="neutral" variant="ghost" size="lg" aria-label="Like" :disabled="pending" @click="command('like')" />
                   </UTooltip>
@@ -394,6 +414,18 @@ async function removeLiked(id: number) {
                       <UButton icon="i-lucide-list-plus" color="neutral" variant="ghost" size="lg" aria-label="Add to playlist" :disabled="!track?.encoded || playlists.pending.value" />
                     </UTooltip>
                   </UDropdownMenu>
+                  <UTooltip :text="lyricsOpen ? 'Hide lyrics' : 'Lyrics'">
+                    <UButton
+                      icon="i-lucide-mic-vocal"
+                      :color="lyricsOpen ? 'primary' : 'neutral'"
+                      variant="ghost"
+                      size="lg"
+                      aria-label="Lyrics"
+                      :aria-pressed="lyricsOpen"
+                      :disabled="!track"
+                      @click="lyricsOpen = !lyricsOpen"
+                    />
+                  </UTooltip>
                   <UTooltip text="Filters">
                     <UButton
                       icon="i-lucide-sliders-horizontal"
@@ -421,7 +453,11 @@ async function removeLiked(id: number) {
                 </div>
               </div>
             </div>
-            <div v-else class="flex flex-col items-center gap-2 py-8 text-center">
+            <template v-if="track && lyricsOpen">
+              <USeparator class="my-5" />
+              <LyricsPanel :track="track" :position="shownPosition" :can-seek="inBotChannel && !pending && !track.is_stream" @seek="(at) => command('seek', { position: at })" />
+            </template>
+            <div v-if="!track" class="flex flex-col items-center gap-2 py-8 text-center">
               <UIcon name="i-lucide-disc-3" class="size-12 text-dimmed" />
               <p class="font-medium">Nothing is playing</p>
               <p class="text-sm text-muted">Search for a song below, or paste a link, to start the music.</p>

@@ -76,6 +76,9 @@ func (b *Bot) startPlayerRemote() error {
 	if _, err := botwire.HandleAny(nc, botwire.SubjectPlayerSearch, b.onPlayerSearch); err != nil {
 		return err
 	}
+	if _, err := botwire.HandleAny(nc, botwire.SubjectLyrics, b.onLyrics); err != nil {
+		return err
+	}
 	if _, err := nc.Subscribe(botwire.SubjectSettingsChanged, b.onSettingsChanged); err != nil {
 		return err
 	}
@@ -224,6 +227,8 @@ func (b *Bot) onSettingsChanged(msg *nats.Msg) {
 		return
 	}
 	b.VoiceStatusChanged(changed.GuildID)
+	// The player shows whether autoplay is on, which follows the guild's default unless someone changed it.
+	b.PlayerChanged(changed.GuildID)
 }
 
 func (b *Bot) onPlayerWatch(msg *nats.Msg) {
@@ -318,6 +323,7 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 		return snapshot
 	}
 	snapshot.Active = true
+	snapshot.Autoplay = b.Autoplay(ctx, guildID)
 	snapshot.Paused = player.Paused
 	snapshot.Volume = player.Volume
 	snapshot.Filters = filters.Clean(player.Filters)
@@ -800,6 +806,15 @@ func (b *Bot) RunPlayerCommand(ctx context.Context, command botwire.PlayerComman
 			return "Turned the timeout on", nil
 		}
 		return "Turned the timeout off until the music is stopped", nil
+
+	case botwire.ActionAutoplay:
+		if err = b.SetAutoplay(ctx, guildID, command.Enabled); err != nil {
+			return "", err
+		}
+		if command.Enabled {
+			return "Turned autoplay on", nil
+		}
+		return "Turned autoplay off", nil
 
 	case botwire.ActionFilters:
 		if command.Filters == nil {

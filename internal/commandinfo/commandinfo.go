@@ -11,7 +11,7 @@ type Category struct {
 
 // Categories groups the commands, in the order they are shown.
 var Categories = []Category{
-	{"Music", "🎵", []string{"play", "player", "filters", "playlist", "liked-songs"}},
+	{"Music", "🎵", []string{"play", "player", "filters", "lyrics", "playlist", "liked-songs"}},
 	{"Tags", "🏷️", []string{"tag", "tags"}},
 	{"Moderation", "🛡️", []string{"report", "Report message", "Report user", "mod"}},
 	{"Utilities", "🧰", []string{"hastebin", "Upload to hastebin", "translate", "steal-emote"}},

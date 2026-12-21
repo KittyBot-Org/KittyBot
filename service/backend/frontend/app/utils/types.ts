@@ -129,6 +129,7 @@ export interface Settings {
   moderation_log_channel_id: string | null;
   dj_mode_enabled: boolean;
   voice_status_enabled: boolean;
+  autoplay_enabled: boolean;
 }
 
 export interface SettingsResponse {
@@ -265,11 +266,27 @@ export interface Player {
   paused: boolean;
   volume: number;
   queue_type: QueueType;
+  // autoplay queues songs like the last one when the queue runs out.
+  autoplay: boolean;
   queue: Track[];
   history: Track[];
   filters: Filters;
   // dj is the server's DJ mode, null when it has no DJ role.
   dj: DJMode | null;
+}
+
+// Lyrics are a song's lyrics. Synced lyrics have lines with when each is sung, in milliseconds into the song.
+export interface Lyrics {
+  source: string;
+  provider?: string;
+  text: string;
+  lines: LyricsLine[];
+}
+
+export interface LyricsLine {
+  start: number;
+  duration: number;
+  line: string;
 }
 
 // Filters change how the music sounds, in Lavalink's format. What isn't set is off.

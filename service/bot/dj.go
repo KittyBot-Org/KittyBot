@@ -594,6 +594,11 @@ func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command
 		if command.Enabled {
 			p.Description = "stop the music when everyone leaves"
 		}
+	case botwire.ActionAutoplay:
+		p.Description = "turn autoplay off"
+		if command.Enabled {
+			p.Description = "turn autoplay on"
+		}
 	case botwire.ActionNext:
 		p.Description = "skip " + playing
 		if player.Track != nil {

@@ -24,6 +24,8 @@ const (
 	subjectPlayerCommand = "kittybot.bot.player.command."
 	// SubjectPlayerSearch is a request/reply that loads tracks without playing them. Any bot can, so one of them does.
 	SubjectPlayerSearch = "kittybot.bot.player.search"
+	// SubjectLyrics is a request/reply for a song's lyrics. Any bot can, so one of them does.
+	SubjectLyrics = "kittybot.bot.lyrics"
 	// SubjectPlayerWatch is published by the backend while someone watches a guild's player,
 	// so the bot only builds player events for guilds someone looks at.
 	SubjectPlayerWatch = "kittybot.bot.player.watch"
@@ -266,9 +268,11 @@ type Player struct {
 	Waiting bool `json:"waiting,omitempty"`
 	Volume  int  `json:"volume"`
 	// QueueType is normal, repeat_track or repeat_queue.
-	QueueType string  `json:"queue_type"`
-	Queue     []Track `json:"queue"`
-	History   []Track `json:"history"`
+	QueueType string `json:"queue_type"`
+	// Autoplay is whether similar songs are queued once the queue runs out.
+	Autoplay bool    `json:"autoplay"`
+	Queue    []Track `json:"queue"`
+	History  []Track `json:"history"`
 	// Filters change how the music sounds.
 	Filters lavalink.Filters `json:"filters"`
 	// DJ is the guild's DJ mode, nil when the guild has no DJ role.
@@ -395,6 +399,8 @@ const (
 	ActionDJMode PlayerAction = "dj_mode"
 	// ActionTimeout turns pausing and leaving once everyone left on or off, as Enabled says, until the player ends.
 	ActionTimeout PlayerAction = "timeout"
+	// ActionAutoplay turns queueing similar songs once the queue runs out on or off, as Enabled says, until the player ends.
+	ActionAutoplay PlayerAction = "autoplay"
 )
 
 // PlayerCommand changes a guild's player on behalf of UserID, with the same checks as the slash commands.
@@ -466,6 +472,33 @@ type SearchResponse struct {
 	Tracks   []Track `json:"tracks"`
 	// Collections are the albums, artists and playlists a search found. Searching for a URL of one loads its songs.
 	Collections []Collection `json:"collections,omitempty"`
+}
+
+// LyricsRequest asks for the lyrics of the encoded Track.
+type LyricsRequest struct {
+	Track string `json:"track"`
+}
+
+type LyricsResponse struct {
+	Error *Error `json:"error,omitempty"`
+	// Lyrics is nil when nobody has lyrics for the song.
+	Lyrics *Lyrics `json:"lyrics"`
+}
+
+// Lyrics are a song's lyrics. Synced lyrics have Lines, with when each is sung; Text has them all either way.
+type Lyrics struct {
+	// Source is the music service that had them, Provider who wrote them down, like Musixmatch.
+	Source   string       `json:"source"`
+	Provider string       `json:"provider,omitempty"`
+	Text     string       `json:"text"`
+	Lines    []LyricsLine `json:"lines"`
+}
+
+// LyricsLine is a line of synced lyrics, sung from Start for Duration, in milliseconds into the song.
+type LyricsLine struct {
+	Start    int64  `json:"start"`
+	Duration int64  `json:"duration"`
+	Line     string `json:"line"`
 }
 
 // Collection is an album, artist or playlist on a music service.

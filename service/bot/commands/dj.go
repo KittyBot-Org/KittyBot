@@ -43,6 +43,7 @@ var proposableCommands = []string{
 	"/player/forward",
 	"/player/rewind",
 	"/player/timeout",
+	"/player/autoplay",
 }
 
 // controlOf tells what DJ mode does to an interaction of the /player, /filter and /queue routes, and for proposals
@@ -99,6 +100,9 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 		case "/player/timeout":
 			command.Action = botwire.ActionTimeout
 			command.Enabled = data.Bool("enabled")
+		case "/player/autoplay":
+			command.Action = botwire.ActionAutoplay
+			command.Enabled = data.Bool("enabled")
 		default:
 			return command, gateNone, nil
 		}
@@ -120,6 +124,9 @@ func (c *commands) controlOf(e *handler.InteractionEvent) (botwire.PlayerCommand
 			command.Action = botwire.ActionStop
 		case customID == "/player/shuffle":
 			command.Action = botwire.ActionQueueShuffle
+		case strings.HasPrefix(customID, "/queue/autoplay/"):
+			command.Action = botwire.ActionAutoplay
+			command.Enabled = !c.Autoplay(e.Ctx, guildID)
 		case customID == "/player/repeat":
 			queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, guildID)
 			if err != nil {

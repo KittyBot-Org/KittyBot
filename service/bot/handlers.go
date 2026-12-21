@@ -65,6 +65,7 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 	case lavaqueue.QueueEndEvent:
 		slog.Info("queue end", slog.String("guild", e.GuildID().String()))
 		b.PlayerChanged(e.GuildID())
+		go b.runAutoplay(e.GuildID())
 
 	case *disgolink.PlayerTrackExceptionEvent:
 		slog.Error("track exception", tint.Err(e.Exception))

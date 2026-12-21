@@ -58,6 +58,8 @@ func (c *commands) queueList(ctx context.Context, guildID snowflake.ID, page int
 			WithDisabled(len(queue.Tracks) < 2),
 		discord.NewSecondaryButton("Repeat: "+repeatLabel(queue.Mode), fmt.Sprintf("/queue/repeat/%d", page)).
 			WithEmoji(ui.Emoji(ui.IconRepeat)),
+		discord.NewSecondaryButton("Autoplay: "+onOff(c.Autoplay(ctx, guildID)), fmt.Sprintf("/queue/autoplay/%d", page)).
+			WithEmoji(ui.Emoji(ui.IconNext)),
 	}
 	list.More = []discord.MenuActionItemComponent{
 		discord.NewDangerMenuActionItem("Clear", fmt.Sprintf("/queue/clear-ask/%d", page)).
@@ -138,6 +140,15 @@ func (c *commands) OnQueueRepeatButton(e *handler.ComponentEvent) error {
 		return e.CreateMessage(ui.CreateErr("Failed to update player", err))
 	}
 	return c.updateQueueList(e, "Repeat: "+repeatLabel(next))
+}
+
+// OnQueueAutoplayButton turns on or off that similar songs are queued once the queue runs out.
+func (c *commands) OnQueueAutoplayButton(e *handler.ComponentEvent) error {
+	enabled := !c.Autoplay(e.Ctx, *e.GuildID())
+	if err := c.SetAutoplay(e.Ctx, *e.GuildID(), enabled); err != nil {
+		return e.CreateMessage(ui.CreateErr("Failed to change autoplay", err))
+	}
+	return c.updateQueueList(e, "Autoplay: "+onOff(enabled))
 }
 
 // OnQueueClearAsk asks before clearing, since a long queue is a lot to lose to a misclick.

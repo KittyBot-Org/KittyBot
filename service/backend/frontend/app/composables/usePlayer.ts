@@ -53,7 +53,8 @@ export function usePlayer(guildID: Ref<string>) {
     connect();
     ticker = setInterval(() => {
       now.value = performance.now();
-    }, 500);
+      // Often enough for synced lyrics to keep up with the song.
+    }, 250);
   });
   onBeforeUnmount(() => {
     close();

@@ -49,6 +49,7 @@ func (b *Bot) checkAloneEverywhere() {
 	// The players come back from Lavalink at the same time.
 	time.Sleep(2 * b.recoveryDelay)
 	b.dropOldTimeouts()
+	b.dropOldAutoplay()
 	for _, state := range caches.UserVoiceStates(b.Discord.ApplicationID) {
 		if state.ChannelID != nil && b.handles(state.GuildID) {
 			b.watchAlone(state.GuildID, true)

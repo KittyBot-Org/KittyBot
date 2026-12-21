@@ -46,6 +46,7 @@ func nowPlaying(track lavalink.Track, paused bool) ui.Player {
 		Artwork: ui.TrackArtwork(track),
 		Paused:  paused,
 		Like:    true,
+		Lyrics:  true,
 	}
 }
 

@@ -13,7 +13,7 @@ func TestPlayerControls(t *testing.T) {
 		want   []string
 	}{
 		{"no song actions", Player{Content: "x"}, []string{"Shuffle", "Repeat", "Queue", "Filters", "Stop"}},
-		{"everything", Player{Content: "x", Like: true, WebPlayer: "https://example.com/player/1"}, []string{"Shuffle", "Repeat", "Queue", "Filters", "Like", "Web player", "Stop"}},
+		{"everything", Player{Content: "x", Like: true, Lyrics: true, WebPlayer: "https://example.com/player/1"}, []string{"Shuffle", "Repeat", "Queue", "Filters", "Like", "Lyrics", "Web player", "Stop"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

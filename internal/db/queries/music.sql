@@ -228,3 +228,17 @@ ON CONFLICT (guild_id) DO NOTHING;
 DELETE
 FROM timeout_off
 WHERE guild_id = $1;
+
+-- name: ListPlayerAutoplay :many
+SELECT guild_id, enabled
+FROM player_autoplay;
+
+-- name: SetPlayerAutoplay :exec
+INSERT INTO player_autoplay (guild_id, enabled)
+VALUES ($1, $2)
+ON CONFLICT (guild_id) DO UPDATE SET enabled = excluded.enabled;
+
+-- name: ClearPlayerAutoplay :exec
+DELETE
+FROM player_autoplay
+WHERE guild_id = $1;

@@ -306,6 +306,7 @@ var playerActions = map[botwire.PlayerAction]bool{
 	botwire.ActionUnmute:          true,
 	botwire.ActionFilters:         true,
 	botwire.ActionDJMode:          true,
+	botwire.ActionAutoplay:        true,
 }
 
 func (s *Server) handlePlayerCommand(w http.ResponseWriter, r *http.Request, current *session, _ login, guild guildAccess) {
@@ -449,6 +450,30 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, _ *session
 	if response.Tracks == nil {
 		response.Tracks = []botwire.Track{}
 	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+// maxEncodedTrack is longer than any encoded track, which carries little more than a song's title, artist and links.
+const maxEncodedTrack = 8 << 10
+
+// handleLyrics finds the lyrics of the encoded track. Like searching it plays nothing, so it needs no server.
+func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request, _ *session, _ login) {
+	track := r.URL.Query().Get("track")
+	if track == "" || len(track) > maxEncodedTrack {
+		writeError(w, http.StatusBadRequest, "Tell me which song")
+		return
+	}
+	response, err := botwire.Request[botwire.LyricsResponse](r.Context(), s.NATS, botwire.SubjectLyrics, botwire.LyricsRequest{Track: track})
+	if err != nil {
+		writeBotError(w, r, err)
+		return
+	}
+	if response.Error != nil {
+		writeError(w, playerStatus(response.Error.Code), response.Error.Message)
+		return
+	}
+	// A song's lyrics don't change, so the browser keeps them while the song plays.
+	w.Header().Set("Cache-Control", "private, max-age=3600")
 	writeJSON(w, http.StatusOK, response)
 }
 

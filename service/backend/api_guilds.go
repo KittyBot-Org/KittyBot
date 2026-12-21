@@ -211,6 +211,8 @@ type settings struct {
 	DJModeEnabled bool `json:"dj_mode_enabled"`
 	// VoiceStatusEnabled shows the playing song as the voice channel's status.
 	VoiceStatusEnabled bool `json:"voice_status_enabled"`
+	// AutoplayEnabled is whether new players queue similar songs once their queue runs out.
+	AutoplayEnabled bool `json:"autoplay_enabled"`
 }
 
 func newSettings(guild dbsqlc.Guild) settings {
@@ -225,6 +227,7 @@ func newSettings(guild dbsqlc.Guild) settings {
 		ModerationLogChannelID: storedID(guild.ModerationLogChannelID),
 		DJModeEnabled:          guild.DjModeEnabled,
 		VoiceStatusEnabled:     guild.VoiceStatusEnabled,
+		AutoplayEnabled:        guild.AutoplayEnabled,
 	}
 }
 
@@ -258,6 +261,7 @@ type settingsUpdate struct {
 	ModerationLogChannelID *Snowflake `json:"moderation_log_channel_id"`
 	DJModeEnabled          *bool      `json:"dj_mode_enabled"`
 	VoiceStatusEnabled     *bool      `json:"voice_status_enabled"`
+	AutoplayEnabled        *bool      `json:"autoplay_enabled"`
 }
 
 func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, current *session, _ login, guild guildAccess) {
@@ -324,6 +328,9 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 	if update.VoiceStatusEnabled != nil {
 		stored.VoiceStatusEnabled = *update.VoiceStatusEnabled
 	}
+	if update.AutoplayEnabled != nil {
+		stored.AutoplayEnabled = *update.AutoplayEnabled
+	}
 	if err = s.Database.UpdateGuild(r.Context(), dbsqlc.UpdateGuildParams{
 		ID:                     stored.ID,
 		AnnouncementChannelID:  stored.AnnouncementChannelID,
@@ -336,12 +343,13 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request, cur
 		ModerationLogChannelID: stored.ModerationLogChannelID,
 		DjModeEnabled:          stored.DjModeEnabled,
 		VoiceStatusEnabled:     stored.VoiceStatusEnabled,
+		AutoplayEnabled:        stored.AutoplayEnabled,
 	}); err != nil {
 		slog.ErrorContext(r.Context(), "failed to save settings", tint.Err(err))
 		writeError(w, http.StatusInternalServerError, "Failed to save the settings")
 		return
 	}
-	// The bot shows or clears the voice status right away.
+	// The bot shows or clears the voice status right away, and the player shows the autoplay default.
 	botwire.Publish(s.NATS, botwire.SubjectSettingsChanged, botwire.SettingsChanged{GuildID: guild.ID})
 	slog.InfoContext(r.Context(), "settings changed", slog.String("guild_id", guild.ID.String()), slog.String("user_id", current.UserID.String()))
 	s.writeSettings(w, r, stored)

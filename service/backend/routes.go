@@ -33,6 +33,7 @@ func (s *Server) routes() (http.Handler, error) {
 	mux.HandleFunc("GET /api/me/library", s.requireLogin(s.handleLibrary))
 	mux.HandleFunc("GET /api/me/voice", s.requireLogin(s.handleVoiceGuilds))
 	mux.HandleFunc("GET /api/search", s.requireLogin(s.handleSearch))
+	mux.HandleFunc("GET /api/lyrics", s.requireLogin(s.handleLyrics))
 	mux.HandleFunc("GET /api/me/filters", s.requireLogin(s.handleSavedFilters))
 	mux.HandleFunc("POST /api/me/filters", s.requireLogin(s.handleSaveFilters))
 	mux.HandleFunc("DELETE /api/me/filters/{preset}", s.requireLogin(s.handleDeleteFilters))

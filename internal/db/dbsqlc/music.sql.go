@@ -37,6 +37,17 @@ func (q *Queries) ClearLikedTracks(ctx context.Context, userID int64) error {
 	return err
 }
 
+const clearPlayerAutoplay = `-- name: ClearPlayerAutoplay :exec
+DELETE
+FROM player_autoplay
+WHERE guild_id = $1
+`
+
+func (q *Queries) ClearPlayerAutoplay(ctx context.Context, guildID int64) error {
+	_, err := q.db.Exec(ctx, clearPlayerAutoplay, guildID)
+	return err
+}
+
 const clearTimeoutOff = `-- name: ClearTimeoutOff :exec
 DELETE
 FROM timeout_off
@@ -374,6 +385,31 @@ func (q *Queries) ListPlayHistory(ctx context.Context, userID int64) ([]PlayHist
 			&i.PlayedAt,
 			&i.Track,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlayerAutoplay = `-- name: ListPlayerAutoplay :many
+SELECT guild_id, enabled
+FROM player_autoplay
+`
+
+func (q *Queries) ListPlayerAutoplay(ctx context.Context) ([]PlayerAutoplay, error) {
+	rows, err := q.db.Query(ctx, listPlayerAutoplay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlayerAutoplay{}
+	for rows.Next() {
+		var i PlayerAutoplay
+		if err := rows.Scan(&i.GuildID, &i.Enabled); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -770,6 +806,22 @@ func (q *Queries) SearchPlaylists(ctx context.Context, arg SearchPlaylistsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const setPlayerAutoplay = `-- name: SetPlayerAutoplay :exec
+INSERT INTO player_autoplay (guild_id, enabled)
+VALUES ($1, $2)
+ON CONFLICT (guild_id) DO UPDATE SET enabled = excluded.enabled
+`
+
+type SetPlayerAutoplayParams struct {
+	GuildID int64
+	Enabled bool
+}
+
+func (q *Queries) SetPlayerAutoplay(ctx context.Context, arg SetPlayerAutoplayParams) error {
+	_, err := q.db.Exec(ctx, setPlayerAutoplay, arg.GuildID, arg.Enabled)
+	return err
 }
 
 const setPlaylistShareCode = `-- name: SetPlaylistShareCode :execrows

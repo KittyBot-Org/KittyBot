@@ -18,6 +18,7 @@ var Commands = []discord.ApplicationCommandCreate{
 	playCommand,
 	withEphemeral(playerCommand, "now-playing", "queue", "history"),
 	filterCommand,
+	withEphemeral(lyricsCommand),
 	playlistCommand,
 	likedSongsCommand,
 	withEphemeral(tagCommand),
@@ -74,6 +75,7 @@ func New(b *bot.Bot) handler.Router {
 			r.SlashCommand("/forward", cmds.OnPlayerForward)
 			r.SlashCommand("/rewind", cmds.OnPlayerRewind)
 			r.SlashCommand("/timeout", cmds.OnPlayerTimeout)
+			r.SlashCommand("/autoplay", cmds.OnPlayerAutoplay)
 
 			// The buttons of the now playing message.
 			r.Component("/previous", cmds.OnPlayerPreviousButton)
@@ -84,6 +86,7 @@ func New(b *bot.Bot) handler.Router {
 			r.Component("/repeat", cmds.OnPlayerRepeatButton)
 			r.Component("/queue", cmds.OnPlayerQueueButton)
 			r.Component("/filters", cmds.OnPlayerFiltersButton)
+			r.Component("/lyrics", cmds.OnPlayerLyricsButton)
 		})
 	})
 	// The approve and deny buttons of a proposal, which non-DJs make while DJ mode applies.
@@ -114,12 +117,14 @@ func New(b *bot.Bot) handler.Router {
 		r.Component("/remove/{page}", cmds.OnQueueRemoveSelect)
 		r.Component("/shuffle/{page}", cmds.OnQueueShuffleButton)
 		r.Component("/repeat/{page}", cmds.OnQueueRepeatButton)
+		r.Component("/autoplay/{page}", cmds.OnQueueAutoplayButton)
 		r.Component("/clear-ask/{page}", cmds.OnQueueClearAsk)
 		r.Component("/clear-yes", cmds.OnQueueClearYes)
 		r.Component("/history/{page}", cmds.OnHistoryPage)
 		r.Component("/replay/{page}", cmds.OnHistoryReplay)
 		r.Component("/history-clear/{page}", cmds.OnHistoryClearButton)
 	})
+	router.SlashCommand("/lyrics", cmds.OnLyrics)
 	router.SlashCommand("/playlist", cmds.OnPlaylistsList)
 	// The playlist menus of /playlist. Their custom ids stay under /playlists, so menus opened before /playlist keep working.
 	router.Route("/playlists", func(r handler.Router) {

@@ -18,6 +18,8 @@ A cute Discord bot for music, tags and moderation, with a website to control it 
 - **Moderation**: reports from members and AutoMod, with timeout, kick and ban right from the report.
 - **Voice channel status**: shows the playing song right at the voice channel.
 - **Keeps playing**: `/player timeout` lets the music go on when everyone leaves the call.
+- **Autoplay**: when the queue runs out, songs like the last one keep the music going.
+- **Lyrics**: `/lyrics` shows a song's lyrics, and the web player follows synced lyrics karaoke-style.
 - **DJ mode**: while a DJ is in the call, what others want to change becomes a proposal the DJ approves.
 - **Welcome messages**: greet members when they join and say goodbye when they leave.
 - **Role saver**: members get their roles back when they rejoin.

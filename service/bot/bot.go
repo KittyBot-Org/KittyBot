@@ -20,6 +20,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/topi314/tint"
 
+	"github.com/kittybot-org/kittybot/internal/botwire"
 	"github.com/kittybot-org/kittybot/internal/cacheclient"
 	"github.com/kittybot-org/kittybot/internal/db"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
@@ -44,6 +45,7 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		pending:         map[snowflake.ID]bool{},
 		aloneLeaveAfter: aloneLeaveAfter,
 		remoteMembers:   ttlcache.NewStale[remoteMemberKey, remoteMember](remoteMemberAge, remoteMemberStale),
+		lyrics:          ttlcache.New[string, *botwire.Lyrics](lyricsAge),
 		failover:        failover{grace: nodeGrace, hold: playerHoldTime},
 	}
 
@@ -168,6 +170,12 @@ type Bot struct {
 	showsStatus func() bool
 	// timeoutOff are the guilds whose player goes on when everyone leaves, see TimeoutOff.
 	timeoutOff sync.Map
+	// lyrics are the songs' lyrics by encoded track, which the player and website ask for again and again.
+	lyrics *ttlcache.Cache[string, *botwire.Lyrics]
+	// autoplay are the guilds whose player has autoplay on or off unlike the guild's default, see Autoplay.
+	autoplay sync.Map
+	// autoplayRan is when autoplay last queued songs in each guild.
+	autoplayRan sync.Map
 
 	// commands are the application commands the bot registers, which the website counts.
 	commands []discord.ApplicationCommandCreate
@@ -197,6 +205,7 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 
 	b.Started = time.Now()
 	b.loadTimeouts(b.ctx)
+	b.loadAutoplay(b.ctx)
 	b.ConnectLavalinkNodes()
 	if err := b.startPlayerRemote(); err != nil {
 		return fmt.Errorf("failed to listen for player requests: %w", err)
