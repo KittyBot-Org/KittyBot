@@ -64,6 +64,8 @@ type Server struct {
 	commands *ttlcache.Cache[string, []discord.ApplicationCommand]
 	// application caches the bot's application, which says whether it has the Server Members intent.
 	application *ttlcache.Cache[string, discord.Application]
+	// countedVotes keeps a retried vote webhook from counting twice.
+	countedVotes countedVotes
 }
 
 func New(cfg Config, version string, commit string) (*Server, error) {

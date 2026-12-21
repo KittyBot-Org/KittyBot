@@ -106,8 +106,8 @@ func (c LinksConfig) String() string {
 }
 
 type VotesConfig struct {
-	// Tokens holds the Authorization header each bot list sends with its vote webhooks, by bot list name like top_gg.
-	// Bot lists without a token are refused.
+	// Tokens holds the secret of each bot list's vote webhook, by bot list name like top_gg. top.gg signs its webhooks
+	// with it, discordbotlist.com sends it in the Authorization header. Bot lists without one are refused.
 	Tokens map[string]string `toml:"tokens"`
 }
 

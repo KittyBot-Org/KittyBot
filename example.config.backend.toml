@@ -45,9 +45,11 @@ bot_invite_url = ''
 vote_url = 'https://top.gg/bot/0/vote'
 source_url = 'https://github.com/KittyBot-Org/KittyBot'
 
-# Authorization header each bot list sends with its vote webhook to /webhooks/votes/<name>. Bot lists without a token are refused.
+# The secret of each bot list's vote webhook to /webhooks/votes/<name>. Bot lists without one are refused.
 [votes.tokens]
+# The secret of the webhook (whs_...) under Webhooks on top.gg, which signs its requests. Legacy webhooks don't work.
 # top_gg = ''
+# The webhook secret on discordbotlist.com, which it sends in the Authorization header.
 # discord_bot_list_com = ''
 
 # The Discord webhook that gets a message for every vote. Without a url nothing is posted.
