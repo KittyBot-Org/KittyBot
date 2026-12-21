@@ -71,7 +71,8 @@ func (c *commands) lyricsTrack(ctx context.Context, guildID *snowflake.ID, song 
 	if node == nil {
 		return lavalink.Track{}, errors.New("No music server is available right now, please try again later.")
 	}
-	// Spotify, Deezer and YouTube Music have the most lyrics, so a plain search looks there first.
+	// The search only finds which song is meant; its title, artist and length are what LRCLIB matches the lyrics by.
+	// Spotify has the cleanest titles, so a plain search looks there first.
 	tracks, _, err := c.LoadQuery(ctx, node, song, "spsearch")
 	if err != nil || len(tracks) == 0 {
 		tracks, _, err = c.LoadQuery(ctx, node, song, string(lavalink.SearchTypeYouTubeMusic))

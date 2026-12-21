@@ -13,8 +13,9 @@ import (
 	"github.com/kittybot-org/kittybot/internal/botwire"
 )
 
-// Lyrics come from the LavaLyrics plugin of the music servers, which asks the sources LavaSrc knows, like Spotify,
-// Deezer or YouTube Music. Synced lyrics say when each line is sung, which the website's player follows along.
+// Lyrics come from the LavaLyrics plugin of the music servers, which asks the sources LavaSrc knows in the order the
+// music servers set, LRCLIB first. The bot skips the track's own source, so a Spotify song doesn't ask Spotify before
+// LRCLIB. Synced lyrics say when each line is sung, which the website's player follows along.
 
 // lyricsAge is how long the bot remembers a song's lyrics, or that it has none.
 const lyricsAge = 30 * time.Minute
@@ -32,7 +33,8 @@ func (b *Bot) Lyrics(ctx context.Context, encoded string) (*botwire.Lyrics, erro
 		// The lyrics are remembered for everyone, so they don't end with the request that asked first.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
-		lyrics, err := lavalyrics.GetLyrics(ctx, node.Rest, encoded, false)
+		// skipTrackSource leaves the track's own source out, so the music servers' order decides, LRCLIB first.
+		lyrics, err := lavalyrics.GetLyrics(ctx, node.Rest, encoded, true)
 		if err != nil {
 			// LavaLyrics answers a song nobody has lyrics for with a 404.
 			if IsNotFound(err) {
