@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kittybot-org/kittybot/frontend"
 	"github.com/kittybot-org/kittybot/internal/botwire"
-	"github.com/kittybot-org/kittybot/service/backend/frontend"
 )
 
 func (s *Server) routes() (http.Handler, error) {
@@ -94,7 +94,7 @@ func (s *Server) routes() (http.Handler, error) {
 	}
 	if dist, err := frontend.Dist(); err == nil {
 		if _, err = fs.Stat(dist, "index.html"); err != nil {
-			slog.Warn("the website isn't built into this binary, run npm run generate in service/backend/frontend first")
+			slog.Warn("the website isn't built into this binary, run npm run generate in frontend first")
 		}
 	}
 	mux.Handle("/", spa)

@@ -64,11 +64,11 @@ Each also takes `-config <path>`. Docker images for all three are built by the [
 
 ## Website
 
-The website is a [Nuxt](https://nuxt.com) app with [Nuxt UI](https://ui.nuxt.com) in `service/backend/frontend`,
+The website is a [Nuxt](https://nuxt.com) app with [Nuxt UI](https://ui.nuxt.com) in `frontend`,
 built as a static single page app and embedded into the backend binary:
 
 ```sh
-cd service/backend/frontend && npm ci && npm run embed
+cd frontend && npm ci && npm run embed
 go build ./cmd/backend
 ```
 
@@ -76,7 +76,7 @@ While working on it, run the backend with the `dev` tag and the Nuxt dev server 
 
 ```sh
 go run -tags dev ./cmd/backend
-cd service/backend/frontend && npm run dev
+cd frontend && npm run dev
 ```
 
 The dev build serves only the API and adds a login without Discord (`/auth/dev-login`, from localhost, for

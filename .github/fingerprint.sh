@@ -20,7 +20,7 @@ files="$(sed -n "s#^file $module/##p" <<< "$parts")"
 files+=$'\n'"cmd/$service/Dockerfile"$'\n'".dockerignore"
 if [ "$service" = backend ]; then
   # The website is built into the backend.
-  files+=$'\n'"$(git ls-files service/backend/frontend | grep -v '_test\.go$')"
+  files+=$'\n'"$(git ls-files frontend | grep -v '_test\.go$')"
 fi
 
 # Git's hash of each file's content, so line endings on someone's machine don't matter.

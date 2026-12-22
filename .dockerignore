@@ -8,7 +8,7 @@ config.gateway.toml
 example.config.gateway.toml
 config.backend.toml
 example.config.backend.toml
-service/backend/frontend/node_modules
-service/backend/frontend/.nuxt
-service/backend/frontend/.output
-service/backend/frontend/dist
+frontend/node_modules
+frontend/.nuxt
+frontend/.output
+frontend/dist
