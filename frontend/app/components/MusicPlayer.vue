@@ -431,31 +431,42 @@ async function removeLiked(id: number) {
                   </div>
                   <div class="flex items-center justify-between gap-3 text-xs tabular-nums text-muted">
                     <span>{{ formatDuration(shownPosition) }}</span>
-                    <UDropdownMenu v-if="chapters.length" :items="chapterItems" :disabled="!inBotChannel || pending" :content="{ align: 'center' }" :ui="{ content: 'max-h-80' }">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        icon="i-lucide-list"
-                        class="min-w-0"
-                        :label="currentChapter >= 0 ? `${currentChapter + 1}/${chapters.length} · ${chapters[currentChapter]!.name}` : `${chapters.length} chapters`"
-                        :ui="{ label: 'truncate' }"
-                      />
-                    </UDropdownMenu>
-                    <UTooltip v-else-if="player?.chapters_failed" text="This song may have chapters, but they couldn't be loaded">
-                      <span class="flex min-w-0 items-center gap-1 text-dimmed">
-                        <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0" />
-                        <span class="truncate">Couldn't load the chapters</span>
-                      </span>
-                    </UTooltip>
+                    <div class="flex min-w-0 items-center gap-1">
+                      <UDropdownMenu v-if="chapters.length" :items="chapterItems" :disabled="!inBotChannel || pending" :content="{ align: 'center' }" :ui="{ content: 'max-h-80' }">
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-list"
+                          class="min-w-0"
+                          :label="currentChapter >= 0 ? `${currentChapter + 1}/${chapters.length} · ${chapters[currentChapter]!.name}` : `${chapters.length} chapters`"
+                          :ui="{ label: 'truncate' }"
+                        />
+                      </UDropdownMenu>
+                      <UTooltip v-else-if="player?.chapters_failed" text="This song may have chapters, but they couldn't be loaded">
+                        <span class="flex min-w-0 items-center gap-1 text-dimmed">
+                          <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0" />
+                          <span class="truncate">Couldn't load the chapters</span>
+                        </span>
+                      </UTooltip>
+                      <UPopover v-if="segments.length" :content="{ align: 'center' }">
+                        <UButton size="xs" color="neutral" variant="ghost" class="shrink-0" :label="`Skips ${segments.length} ${segments.length === 1 ? 'part' : 'parts'}`">
+                          <template #leading><span class="h-1.5 w-3 rounded-full bg-warning" /></template>
+                        </UButton>
+                        <template #content>
+                          <div class="max-h-80 space-y-1.5 overflow-y-auto p-3 text-xs">
+                            <p class="font-medium text-highlighted">Skipped by SponsorBlock</p>
+                            <ul class="space-y-1 text-muted">
+                              <li v-for="(segment, i) in segments" :key="i" class="flex justify-between gap-6">
+                                <span>{{ segment.label }}</span>
+                                <span class="tabular-nums">{{ formatDuration(segment.start) }}–{{ formatDuration(segment.end) }}</span>
+                              </li>
+                            </ul>
+                          </div>
+                        </template>
+                      </UPopover>
+                    </div>
                     <span>{{ formatDuration(track.length) }}</span>
-                  </div>
-                  <div v-if="segments.length" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted">
-                    <span class="flex items-center gap-1.5">
-                      <span class="h-1.5 w-3 rounded-full bg-warning" />
-                      SponsorBlock skips
-                    </span>
-                    <span v-for="(segment, i) in segments" :key="i">{{ segment.label }} {{ formatDuration(segment.start) }}–{{ formatDuration(segment.end) }}</span>
                   </div>
                 </div>
 
@@ -465,10 +476,11 @@ async function removeLiked(id: number) {
                     <UTooltip text="Previous">
                       <UButton icon="i-lucide-skip-back" color="neutral" variant="ghost" size="lg" aria-label="Previous" :disabled="!inBotChannel || pending" @click="command('previous')" />
                     </UTooltip>
+                    <!-- The margin makes up for the larger size, so both rows line up. -->
                     <UButton
                       :icon="player?.paused ? 'i-lucide-play' : 'i-lucide-pause'"
                       size="xl"
-                      class="rounded-full"
+                      class="-mx-0.5 rounded-full"
                       :aria-label="player?.paused ? 'Resume' : 'Pause'"
                       :disabled="!inBotChannel || pending"
                       @click="command(player?.paused ? 'resume' : 'pause')"
