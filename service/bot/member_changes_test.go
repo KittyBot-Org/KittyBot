@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"encoding/json/v2"
 	"testing"
 	"time"
 
@@ -40,9 +41,10 @@ func TestMemberChanges(t *testing.T) {
 	otherGuild := &events.GenericRole{GuildID: guild + 1, RoleID: 5}
 
 	button := func(roles string) *events.InteractionCreate {
-		interaction, err := discord.UnmarshalInteraction([]byte(`{"id":"7","application_id":"9","type":3,"token":"t","version":1,"guild_id":"10",
-			"channel":{"id":"20","type":0},"member":{"user":{"id":"1","username":"a"},"roles":[` + roles + `],"permissions":"8"},
-			"message":{"id":"8","channel_id":"20","author":{"id":"9","username":"b"}},"data":{"custom_id":"x","component_type":2}}`))
+		var interaction discord.Interaction
+		err := json.Unmarshal([]byte(`{"id":"7","application_id":"9","type":3,"token":"t","version":1,"guild_id":"10",
+			"channel":{"id":"20","type":0},"member":{"user":{"id":"1","username":"a"},"roles":[`+roles+`],"permissions":"8"},
+			"message":{"id":"8","channel_id":"20","author":{"id":"9","username":"b"}},"data":{"custom_id":"x","component_type":2}}`), &interaction, discord.UnmarshalOptions)
 		if err != nil {
 			t.Fatal(err)
 		}

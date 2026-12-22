@@ -3,7 +3,7 @@
 package botwire
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"slices"
 	"strconv"
 	"time"
@@ -82,8 +82,8 @@ type MemberChanged struct {
 // StatsRequest asks for the bot's numbers. With Ping set, it also measures how fast the Lavalink nodes answer. With
 // Details, it does that and returns the players of all guilds and what the nodes tell about themselves.
 type StatsRequest struct {
-	Ping    bool `json:"ping,omitempty"`
-	Details bool `json:"details,omitempty"`
+	Ping    bool `json:"ping,omitzero"`
+	Details bool `json:"details,omitzero"`
 }
 
 type StatsResponse struct {
@@ -97,7 +97,7 @@ type StatsResponse struct {
 	Started          time.Time `json:"started"`
 	// Shards are the shards the bot handles, empty for all of them, and ShardCount how many there are, if it knows.
 	Shards     []int         `json:"shards,omitempty"`
-	ShardCount int           `json:"shard_count,omitempty"`
+	ShardCount int           `json:"shard_count,omitzero"`
 	Nodes      []NodeStatus  `json:"nodes,omitempty"`
 	Guilds     []GuildPlayer `json:"guilds,omitempty"`
 }
@@ -169,14 +169,14 @@ type NodeStatus struct {
 	Address string `json:"address"`
 	Online  bool   `json:"online"`
 	// Uptime is how long it runs in milliseconds, 0 until it told.
-	Uptime int64 `json:"uptime,omitempty"`
+	Uptime int64 `json:"uptime,omitzero"`
 	// Players are KittyBot's players on the node. Stats counts those of other bots as well.
 	Players int            `json:"players"`
 	Stats   lavalink.Stats `json:"stats"`
 	// Ping is how long the node took to answer in milliseconds, 0 when it didn't or nobody asked.
-	Ping int64 `json:"ping,omitempty"`
+	Ping int64 `json:"ping,omitzero"`
 	// Info is what the node answers on /v4/info, as it is. It is only there when asked for, and when the node answered.
-	Info json.RawMessage `json:"info,omitempty"`
+	Info jsontext.Value `json:"info,omitzero"`
 }
 
 // key tells the nodes apart. The bots can have different names for the same node.
@@ -211,10 +211,10 @@ type NodeMoveRequest struct {
 }
 
 type NodeMoveResponse struct {
-	Error *Error `json:"error,omitempty"`
+	Error *Error `json:"error,omitzero"`
 	// Shards and ShardCount are those of StatsResponse.
 	Shards     []int `json:"shards,omitempty"`
-	ShardCount int   `json:"shard_count,omitempty"`
+	ShardCount int   `json:"shard_count,omitzero"`
 	// Players is how many players the node had, and Moved how many of them are on another node now. The rest waits for one.
 	Players int `json:"players"`
 	Moved   int `json:"moved"`
@@ -248,7 +248,7 @@ type PlayerWatch struct {
 // PlayerRequest asks for a guild's player. With UserID set, the response says whether that user is a DJ.
 type PlayerRequest struct {
 	GuildID snowflake.ID `json:"guild_id"`
-	UserID  snowflake.ID `json:"user_id,omitempty"`
+	UserID  snowflake.ID `json:"user_id,omitzero"`
 }
 
 // Player is a guild's player as the website shows it.
@@ -266,7 +266,7 @@ type Player struct {
 	Speed  float64 `json:"speed"`
 	Paused bool    `json:"paused"`
 	// Waiting is whether the player waits for a music server, since its own went offline.
-	Waiting bool `json:"waiting,omitempty"`
+	Waiting bool `json:"waiting,omitzero"`
 	Volume  int  `json:"volume"`
 	// QueueType is normal, repeat_track or repeat_queue.
 	QueueType string `json:"queue_type"`
@@ -335,8 +335,8 @@ type Proposal struct {
 	// Voters are who voted for a vote, who proposed it first. Only the ones still listening count.
 	Voters []snowflake.ID `json:"voters,omitempty"`
 	// Votes counts the Voters still listening, and Needed is how many votes it takes to pass.
-	Votes  int `json:"votes,omitempty"`
-	Needed int `json:"needed,omitempty"`
+	Votes  int `json:"votes,omitzero"`
+	Needed int `json:"needed,omitzero"`
 }
 
 // Track is a song of a player. Encoded is only set where it is needed to play it, like search results.
@@ -349,7 +349,7 @@ type Track struct {
 	SourceName  string       `json:"source_name"`
 	Length      int64        `json:"length"`
 	IsStream    bool         `json:"is_stream"`
-	RequesterID snowflake.ID `json:"requester_id,omitempty"`
+	RequesterID snowflake.ID `json:"requester_id,omitzero"`
 	ISRC        string       `json:"isrc,omitempty"`
 
 	// What LavaSrc knows on top, for Spotify, Apple Music, Deezer and the like. Empty for other sources.
@@ -448,17 +448,17 @@ type PlayerCommand struct {
 
 	Query     string   `json:"query,omitempty"`
 	Encoded   []string `json:"encoded,omitempty"`
-	Position  int64    `json:"position,omitempty"`
-	Volume    int      `json:"volume,omitempty"`
-	Index     int      `json:"index,omitempty"`
+	Position  int64    `json:"position,omitzero"`
+	Volume    int      `json:"volume,omitzero"`
+	Index     int      `json:"index,omitzero"`
 	Indices   []int    `json:"indices,omitempty"`
-	To        int      `json:"to,omitempty"`
+	To        int      `json:"to,omitzero"`
 	QueueType string   `json:"queue_type,omitempty"`
 	Proposal  string   `json:"proposal,omitempty"`
-	Enabled   bool     `json:"enabled,omitempty"`
+	Enabled   bool     `json:"enabled,omitzero"`
 
-	Target  snowflake.ID      `json:"target,omitempty"`
-	Filters *lavalink.Filters `json:"filters,omitempty"`
+	Target  snowflake.ID      `json:"target,omitzero"`
+	Filters *lavalink.Filters `json:"filters,omitzero"`
 }
 
 // ErrorCode says why a request failed, so the backend can pick an HTTP status.
@@ -488,12 +488,12 @@ func (e *Error) Error() string {
 
 // PlayerResponse answers a PlayerRequest or a PlayerCommand.
 type PlayerResponse struct {
-	Error *Error `json:"error,omitempty"`
+	Error *Error `json:"error,omitzero"`
 	// Message describes what the command did, like "Added 3 songs to the queue".
 	Message string  `json:"message,omitempty"`
-	Player  *Player `json:"player,omitempty"`
+	Player  *Player `json:"player,omitzero"`
 	// ViewerDJ is whether the user of the request is a DJ in the guild, so the website shows them the proposals.
-	ViewerDJ bool `json:"viewer_dj,omitempty"`
+	ViewerDJ bool `json:"viewer_dj,omitzero"`
 }
 
 // SearchRequest loads tracks for Query. Source is a Lavalink search prefix like ytsearch, used when Query isn't a URL.
@@ -503,7 +503,7 @@ type SearchRequest struct {
 }
 
 type SearchResponse struct {
-	Error *Error `json:"error,omitempty"`
+	Error *Error `json:"error,omitzero"`
 	// Playlist is the name of the playlist, album or artist Query loaded, if it loaded one.
 	Playlist string  `json:"playlist,omitempty"`
 	Tracks   []Track `json:"tracks"`
@@ -517,7 +517,7 @@ type LyricsRequest struct {
 }
 
 type LyricsResponse struct {
-	Error *Error `json:"error,omitempty"`
+	Error *Error `json:"error,omitzero"`
 	// Lyrics is nil when nobody has lyrics for the song.
 	Lyrics *Lyrics `json:"lyrics"`
 }
@@ -547,7 +547,7 @@ type Collection struct {
 	URL        string `json:"url"`
 	ArtworkURL string `json:"artwork_url,omitempty"`
 	// Tracks is how many songs it has, 0 when that isn't known.
-	Tracks int `json:"tracks,omitempty"`
+	Tracks int `json:"tracks,omitzero"`
 }
 
 // SponsorBlockCategory is a kind of part of YouTube videos SponsorBlock can skip, as the settings offer it.

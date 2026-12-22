@@ -10,7 +10,6 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/disgolink/v4/lavalink"
-	"github.com/disgoorg/json"
 	"github.com/disgoorg/lavaqueue-plugin"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -93,8 +92,8 @@ var playerCommand = discord.SlashCommandCreate{
 					Description:  "The volume to set.",
 					Required:     true,
 					Autocomplete: true,
-					MinValue:     json.Ptr(0),
-					MaxValue:     json.Ptr(200),
+					MinValue:     new(0),
+					MaxValue:     new(200),
 				},
 			},
 		},
@@ -178,7 +177,7 @@ var playerCommand = discord.SlashCommandCreate{
 					Description:  "Seconds to forward",
 					Required:     true,
 					Autocomplete: true,
-					MinValue:     json.Ptr(1),
+					MinValue:     new(1),
 				},
 			},
 		},
@@ -191,7 +190,7 @@ var playerCommand = discord.SlashCommandCreate{
 					Description:  "Seconds to rewind",
 					Required:     true,
 					Autocomplete: true,
-					MinValue:     json.Ptr(1),
+					MinValue:     new(1),
 				},
 			},
 		},

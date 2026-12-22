@@ -8,6 +8,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/omit"
 )
 
 // autoDeferAfter is how long after an interaction was created the bot defers it if the handler hasn't replied yet.
@@ -101,8 +102,8 @@ func createToUpdate(message discord.MessageCreate) discord.MessageUpdate {
 	flags := message.Flags.Remove(discord.MessageFlagEphemeral)
 	update := discord.MessageUpdate{
 		Content:         &message.Content,
-		Embeds:          &message.Embeds,
-		Components:      &message.Components,
+		Embeds:          omit.New(message.Embeds),
+		Components:      omit.New(message.Components),
 		Files:           message.Files,
 		AllowedMentions: message.AllowedMentions,
 		Flags:           &flags,

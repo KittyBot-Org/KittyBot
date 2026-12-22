@@ -1,7 +1,8 @@
 package backend
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -141,13 +142,13 @@ func TestFlattenCommand(t *testing.T) {
 
 func TestVoteUserID(t *testing.T) {
 	for raw, want := range map[string]uint64{`"123456789012345678"`: 123456789012345678, `123456789012345678`: 123456789012345678} {
-		id, err := voteUserID(json.RawMessage(raw))
+		id, err := voteUserID(jsontext.Value(raw))
 		if err != nil || uint64(id) != want {
 			t.Errorf("voteUserID(%s) = %v, %v", raw, id, err)
 		}
 	}
 	for _, raw := range []string{``, `null`, `"abc"`} {
-		if _, err := voteUserID(json.RawMessage(raw)); err == nil {
+		if _, err := voteUserID(jsontext.Value(raw)); err == nil {
 			t.Errorf("voteUserID(%s) didn't fail", raw)
 		}
 	}

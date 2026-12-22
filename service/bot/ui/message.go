@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/omit"
 )
 
 const (
@@ -31,7 +32,7 @@ func CreateComponents(components ...discord.LayoutComponent) discord.MessageCrea
 func UpdateComponents(components ...discord.LayoutComponent) discord.MessageUpdate {
 	flags := componentsV2
 	return discord.MessageUpdate{
-		Components: &components,
+		Components: omit.New(components),
 		Flags:      &flags,
 	}
 }

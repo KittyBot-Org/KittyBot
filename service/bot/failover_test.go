@@ -2,7 +2,7 @@ package bot
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -58,7 +58,7 @@ func newFakeNode(t *testing.T, name string) *fakeNode {
 	})
 	mux.HandleFunc("PATCH /v4/sessions/{session}/players/{guild}", func(w http.ResponseWriter, r *http.Request) {
 		var update map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&update)
+		_ = json.UnmarshalRead(r.Body, &update)
 		guild := r.PathValue("guild")
 		if voice, ok := update["voice"].(map[string]any); ok && n.refuses != "" && voice["sessionId"] == n.refuses {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -81,7 +81,7 @@ func newFakeNode(t *testing.T, name string) *fakeNode {
 		for key, value := range update {
 			player[key] = value
 		}
-		_ = json.NewEncoder(w).Encode(player)
+		_ = json.MarshalWrite(w, player)
 	})
 	mux.HandleFunc("DELETE /v4/sessions/{session}/players/{guild}", func(w http.ResponseWriter, r *http.Request) {
 		guild := r.PathValue("guild")
@@ -96,13 +96,13 @@ func newFakeNode(t *testing.T, name string) *fakeNode {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /v4/sessions/{session}/players/{guild}/queue", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"mode": "repeat_queue", "tracks": n.queues[r.PathValue("guild")]})
+		_ = json.MarshalWrite(w, map[string]any{"mode": "repeat_queue", "tracks": n.queues[r.PathValue("guild")]})
 	})
 	mux.HandleFunc("PATCH /v4/sessions/{session}/players/{guild}/queue", func(w http.ResponseWriter, r *http.Request) {
 		var update struct {
 			Tracks []lavaqueue.QueueTrack `json:"tracks"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&update)
+		_ = json.UnmarshalRead(r.Body, &update)
 		guild := r.PathValue("guild")
 		if player := n.players[guild]; player["track"] == nil || player["paused"] == true {
 			n.skipped = true

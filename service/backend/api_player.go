@@ -2,7 +2,8 @@ package backend
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -284,8 +285,8 @@ type playerCommandBody struct {
 	Proposal  string   `json:"proposal"`
 	Enabled   bool     `json:"enabled"`
 
-	Target  snowflake.ID    `json:"target"`
-	Filters json.RawMessage `json:"filters"`
+	Target  snowflake.ID   `json:"target"`
+	Filters jsontext.Value `json:"filters"`
 }
 
 var playerActions = map[botwire.PlayerAction]bool{

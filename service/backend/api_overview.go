@@ -23,8 +23,8 @@ type overview struct {
 	Tags         int       `json:"tags"`
 	PublishedTag int       `json:"published_tags"`
 
-	Reports *overviewReports `json:"reports,omitempty"`
-	Setup   *overviewSetup   `json:"setup,omitempty"`
+	Reports *overviewReports `json:"reports,omitzero"`
+	Setup   *overviewSetup   `json:"setup,omitzero"`
 }
 
 type overviewReports struct {

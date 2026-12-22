@@ -2,7 +2,8 @@ package bot
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -52,13 +53,13 @@ func newFakeQueue(t *testing.T, encoded ...string) (*fakeQueue, *disgolink.Node)
 	mux.HandleFunc("GET "+queue, func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"mode": "normal", "tracks": f.tracks})
+		_ = json.MarshalWrite(w, map[string]any{"mode": "normal", "tracks": f.tracks})
 	})
 	mux.HandleFunc("PATCH "+queue, func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Tracks []lavalink.Track `json:"tracks"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.UnmarshalRead(r.Body, &body); err != nil {
 			t.Errorf("decode queue update: %v", err)
 		}
 		f.mu.Lock()
@@ -74,7 +75,7 @@ func newFakeQueue(t *testing.T, encoded ...string) (*fakeQueue, *disgolink.Node)
 			_, _ = w.Write([]byte(`{"status":404,"message":"No next track found"}`))
 			return
 		}
-		_ = json.NewEncoder(w).Encode(f.tracks[0])
+		_ = json.MarshalWrite(w, f.tracks[0])
 		f.tracks = f.tracks[1:]
 	})
 	mux.HandleFunc("DELETE "+queue+"/{index}", func(_ http.ResponseWriter, r *http.Request) {
@@ -88,13 +89,13 @@ func newFakeQueue(t *testing.T, encoded ...string) (*fakeQueue, *disgolink.Node)
 	})
 	mux.HandleFunc("PATCH /v4/sessions/session/players/1", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Voice    lavalink.VoiceState        `json:"voice"`
-			Track    map[string]json.RawMessage `json:"track"`
-			Paused   *bool                      `json:"paused"`
-			Filters  json.RawMessage            `json:"filters"`
-			Position *lavalink.Duration         `json:"position"`
+			Voice    lavalink.VoiceState       `json:"voice"`
+			Track    map[string]jsontext.Value `json:"track"`
+			Paused   *bool                     `json:"paused"`
+			Filters  jsontext.Value            `json:"filters"`
+			Position *lavalink.Duration        `json:"position"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = json.UnmarshalRead(r.Body, &body)
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if string(body.Track["encoded"]) == "null" && body.Paused != nil && !*body.Paused {

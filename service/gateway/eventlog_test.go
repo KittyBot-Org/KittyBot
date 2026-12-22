@@ -38,7 +38,7 @@ func (s sink) none(t *testing.T) {
 func TestLogEvent(t *testing.T) {
 	events := make(sink, 10)
 	g := &Gateway{cache: NewCache(), eventLog: &eventLog{log: events, loading: map[int]map[snowflake.ID]struct{}{}}}
-	// handle forwards an event the way forwardRaw does: the log looks before the cache remembers.
+	// handle forwards an event the way onEvent does: the log looks before the cache remembers.
 	handle := func(event gateway.EventData) {
 		g.logEvent(0, event)
 		g.cache.Handle(event)

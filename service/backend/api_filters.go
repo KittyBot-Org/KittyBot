@@ -1,7 +1,7 @@
 package backend
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -27,8 +27,8 @@ func (s *Server) handleSavedFilters(w http.ResponseWriter, r *http.Request, curr
 }
 
 type saveFilters struct {
-	Name    string          `json:"name"`
-	Filters json.RawMessage `json:"filters"`
+	Name    string         `json:"name"`
+	Filters jsontext.Value `json:"filters"`
 }
 
 // handleSaveFilters saves filters as one of the user's presets. A name they used already is replaced.

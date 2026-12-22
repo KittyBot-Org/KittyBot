@@ -2,7 +2,8 @@ package bot
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -197,7 +198,7 @@ func (b *Bot) nodeStatuses(ctx context.Context, request botwire.StatsRequest) []
 const maxNodeInfo = 1 << 20
 
 // rawNodeInfo gets everything the node says about itself, also what disgolink doesn't know.
-func rawNodeInfo(ctx context.Context, node *disgolink.Node) (json.RawMessage, error) {
+func rawNodeInfo(ctx context.Context, node *disgolink.Node) (jsontext.Value, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, string(disgolink.EndpointInfo), nil)
 	if err != nil {
 		return nil, err
@@ -214,7 +215,7 @@ func rawNodeInfo(ctx context.Context, node *disgolink.Node) (json.RawMessage, er
 	if err != nil {
 		return nil, err
 	}
-	if !json.Valid(body) {
+	if !jsontext.Value(body).IsValid() {
 		return nil, errors.New("the answer isn't JSON")
 	}
 	return body, nil

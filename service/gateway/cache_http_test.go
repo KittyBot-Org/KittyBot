@@ -90,7 +90,7 @@ func TestCacheHTTP(t *testing.T) {
 
 func handle(t *testing.T, cache *Cache, eventType gateway.EventType, payload []byte) {
 	t.Helper()
-	event, err := gateway.UnmarshalEventData(payload, eventType)
+	event, err := decodeEvent(eventType, payload)
 	if err != nil {
 		t.Fatal(err)
 	}

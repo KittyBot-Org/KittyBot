@@ -1,7 +1,7 @@
 package filters
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"testing"
 
 	"github.com/disgoorg/disgolink/v4/lavalink"

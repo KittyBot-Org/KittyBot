@@ -1,7 +1,8 @@
 package cacheclient
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"iter"
@@ -81,20 +82,24 @@ func (c *Client) guildsOf(gateway *source, yield func(discord.CacheGuild) bool) 
 	}
 	defer closeBody(response)
 
-	decoder := json.NewDecoder(response.Body)
-	if _, err := decoder.Token(); err != nil {
+	decoder := jsontext.NewDecoder(response.Body)
+	if _, err := decoder.ReadToken(); err != nil {
 		slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
 		return true
 	}
-	for decoder.More() {
+	for decoder.PeekKind() == '{' {
 		var guild discord.CacheGuild
-		if err := decoder.Decode(&guild); err != nil {
+		if err := json.UnmarshalDecode(decoder, &guild); err != nil {
 			slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
 			return true
 		}
 		if !yield(guild) {
 			return false
 		}
+	}
+	// The closing bracket is missing if the response broke off.
+	if _, err := decoder.ReadToken(); err != nil {
+		slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
 	}
 	return true
 }
@@ -120,12 +125,11 @@ func (c *Client) RemoveGuild(snowflake.ID) (discord.CacheGuild, bool) {
 }
 
 func (c *Client) Channel(channelID snowflake.ID) (discord.GuildChannel, bool) {
-	var channel discord.UnmarshalChannel
+	var channel discord.GuildChannel
 	if !c.getAny("/api/channels/"+channelID.String(), &channel) {
 		return nil, false
 	}
-	guildChannel, ok := channel.Channel.(discord.GuildChannel)
-	return guildChannel, ok
+	return channel, channel != nil
 }
 
 func (c *Client) AddChannel(discord.GuildChannel) {}
@@ -239,7 +243,7 @@ func (c *Client) get(gateway *source, path string, dest any) bool {
 		return false
 	}
 	defer closeBody(response)
-	if err := json.NewDecoder(response.Body).Decode(dest); err != nil {
+	if err := json.UnmarshalRead(response.Body, dest, discord.UnmarshalOptions); err != nil {
 		slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
 		return false
 	}

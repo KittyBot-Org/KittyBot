@@ -1,7 +1,7 @@
 package gateway
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"log/slog"
 	"net/http"
 
@@ -220,7 +220,7 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (snowflake.ID, 
 
 func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(value); err != nil {
+	if err := json.MarshalWrite(w, value); err != nil {
 		slog.Error("failed to write cache response", tint.Err(err))
 	}
 }

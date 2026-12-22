@@ -119,7 +119,7 @@ type shard struct {
 	Status string `json:"status"`
 	Ping   int64  `json:"ping"`
 	// NoBot is set when the shard is connected, but no bot handles it.
-	NoBot bool `json:"no_bot,omitempty"`
+	NoBot bool `json:"no_bot,omitzero"`
 }
 
 // newShards lists the shards by id with how many guilds each has. handled says which have a bot, if that is known.

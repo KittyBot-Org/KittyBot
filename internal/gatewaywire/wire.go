@@ -1,7 +1,9 @@
 package gatewaywire
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -36,15 +38,40 @@ type Event struct {
 	Sequence int               `json:"sequence"`
 	ShardID  int               `json:"shard_id"`
 	// ShardCount is how many shards there are. The bots need the same number, or they disagree about who has a guild.
-	ShardCount int             `json:"shard_count"`
-	Data       json.RawMessage `json:"data"`
+	ShardCount int            `json:"shard_count"`
+	Data       jsontext.Value `json:"data"`
+}
+
+// Decode decodes Data into the event data for Type. An event disgo doesn't know has the type gateway.EventTypeUnknown.
+func (e Event) Decode() (gateway.EventType, gateway.EventData, error) {
+	// disgo only picks the event data for a type while decoding a whole gateway message, so wrap the data in one.
+	raw, err := json.Marshal(struct {
+		Op gateway.Opcode    `json:"op"`
+		T  gateway.EventType `json:"t"`
+		D  jsontext.Value    `json:"d"`
+	}{Op: gateway.OpcodeDispatch, T: e.Type, D: e.Data})
+	if err != nil {
+		return "", nil, err
+	}
+	var message gateway.Message
+	if err = json.Unmarshal(raw, &message); err != nil {
+		return "", nil, err
+	}
+	data, ok := message.D.(gateway.EventData)
+	if !ok {
+		return "", nil, fmt.Errorf("unexpected event data %T", message.D)
+	}
+	if _, ok = data.(gateway.EventUnknown); ok {
+		return gateway.EventTypeUnknown, data, nil
+	}
+	return e.Type, data, nil
 }
 
 // SendRequest asks the gateway to send an opcode on the shard for GuildID.
 type SendRequest struct {
-	Opcode  gateway.Opcode  `json:"opcode"`
-	GuildID snowflake.ID    `json:"guild_id"`
-	Data    json.RawMessage `json:"data"`
+	Opcode  gateway.Opcode `json:"opcode"`
+	GuildID snowflake.ID   `json:"guild_id"`
+	Data    jsontext.Value `json:"data"`
 }
 
 // SendResponse is the reply to a SendRequest.
@@ -56,7 +83,7 @@ type SendResponse struct {
 // says that the shard is logged in, or failed to, and nobody answers.
 type IdentifyRequest struct {
 	ShardID int  `json:"shard_id"`
-	Done    bool `json:"done,omitempty"`
+	Done    bool `json:"done,omitzero"`
 }
 
 // IdentifyResponse is the reply to an IdentifyRequest. The shard may log in when Wait is 0, otherwise the gateway asks

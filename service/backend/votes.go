@@ -5,7 +5,8 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -101,9 +102,9 @@ func readTopGGVote(header http.Header, body []byte, secret string, now time.Time
 			ID     string `json:"id"`
 			Weight int    `json:"weight"`
 			User   struct {
-				PlatformID json.RawMessage `json:"platform_id"`
-				Name       string          `json:"name"`
-				AvatarURL  string          `json:"avatar_url"`
+				PlatformID jsontext.Value `json:"platform_id"`
+				Name       string         `json:"name"`
+				AvatarURL  string         `json:"avatar_url"`
 			} `json:"user"`
 		} `json:"data"`
 	}
@@ -135,8 +136,8 @@ func readDiscordBotListVote(header http.Header, body []byte, secret string, _ ti
 		return vote{}, errUnauthorized
 	}
 	var event struct {
-		ID       json.RawMessage `json:"id"`
-		Username string          `json:"username"`
+		ID       jsontext.Value `json:"id"`
+		Username string         `json:"username"`
 	}
 	if err := json.Unmarshal(body, &event); err != nil {
 		return vote{}, err
@@ -275,7 +276,7 @@ func (c *countedVotes) add(key string) {
 }
 
 // voteUserID reads a user id that a bot list sends as a string or a number.
-func voteUserID(raw json.RawMessage) (snowflake.ID, error) {
+func voteUserID(raw jsontext.Value) (snowflake.ID, error) {
 	if len(raw) == 0 {
 		return 0, errors.New("missing user id")
 	}

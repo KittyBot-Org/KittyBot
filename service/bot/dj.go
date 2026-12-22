@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -767,7 +767,8 @@ func (b *Bot) newProposal(ctx context.Context, player *disgolink.Player, command
 	default:
 		return proposal{}, playerError(botwire.ErrorBadRequest, "That can't be proposed")
 	}
-	wanted, _ := json.Marshal(command.Filters)
+	// The key tells whether two proposals want the same, so the filters have to come out in the same order.
+	wanted, _ := json.Marshal(command.Filters, json.Deterministic(true))
 	p.key = fmt.Sprintf("%s|%d|%d|%d|%s|%s|%s|%s|%s", command.Action, command.Position, command.Volume, command.To, command.QueueType, p.Track, strings.Join(p.Targets, ","), strings.Join(command.Encoded, ","), wanted)
 	return p, nil
 }

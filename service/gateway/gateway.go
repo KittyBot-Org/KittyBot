@@ -2,10 +2,10 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
@@ -139,7 +139,6 @@ func (g *Gateway) Start() error {
 	}
 
 	gatewayOpts := []gateway.ConfigOpt{
-		gateway.WithEnableRawEvents(true),
 		gateway.WithIntents(intents),
 	}
 	gatewayURL := gatewayBot.URL
@@ -158,7 +157,7 @@ func (g *Gateway) Start() error {
 		limiter.nats = nc
 	}
 
-	manager := sharding.New(g.Config.Gateway.Token, g.onEvent, g.onClose,
+	manager := sharding.New(g.Config.Gateway.Token, gateway.RawEventHandlerFunc(g.onEvent), g.onClose,
 		sharding.WithShardCount(shardCount),
 		sharding.WithShardIDs(shardIDs...),
 		sharding.WithGatewayConfigOpts(gatewayOpts...),
@@ -243,43 +242,27 @@ func (g *Gateway) onClose(shard gateway.Gateway, err error) {
 	g.logShardClosed(shard.ShardID(), err)
 }
 
-func (g *Gateway) onEvent(shard gateway.Gateway, eventType gateway.EventType, sequence int, event gateway.EventData) {
-	if eventType == gateway.EventTypeRaw {
-		g.forwardRaw(shard, sequence, event)
-	}
-	// The same event comes again without being raw, but forwardRaw remembered it already.
-}
-
-func (g *Gateway) forwardRaw(shard gateway.Gateway, sequence int, event gateway.EventData) {
-	raw, ok := event.(gateway.EventRaw)
-	if !ok {
-		return
-	}
-	payload, err := io.ReadAll(raw.Payload)
-	if err != nil {
-		slog.Error("failed to read raw gateway event", tint.Err(err))
-		return
-	}
+func (g *Gateway) onEvent(shard gateway.Gateway, eventType gateway.EventType, sequence int, data jsontext.Value) {
 	// Remember it before telling the bot, which asks the cache about what it hears.
-	if data, err := gateway.UnmarshalEventData(payload, raw.EventType); err == nil {
-		g.logEvent(shard.ShardID(), data)
-		g.cache.Handle(data)
+	if event, err := decodeEvent(eventType, data); err == nil {
+		g.logEvent(shard.ShardID(), event)
+		g.cache.Handle(event)
 	} else {
-		slog.Error("failed to read gateway event", slog.String("type", string(raw.EventType)), tint.Err(err))
+		slog.Error("failed to read gateway event", slog.String("type", string(eventType)), tint.Err(err))
 	}
 	body, err := json.Marshal(gatewaywire.Event{
-		Type:       raw.EventType,
+		Type:       eventType,
 		Sequence:   sequence,
 		ShardID:    shard.ShardID(),
 		ShardCount: int(g.shardCount.Load()),
-		Data:       payload,
+		Data:       data,
 	})
 	if err != nil {
 		slog.Error("failed to encode gateway event", tint.Err(err))
 		return
 	}
 	if err = g.nats.Publish(gatewaywire.EventsSubject(shard.ShardID()), body); err != nil {
-		slog.Error("failed to publish gateway event", slog.String("type", string(raw.EventType)), tint.Err(err))
+		slog.Error("failed to publish gateway event", slog.String("type", string(eventType)), tint.Err(err))
 	}
 }
 

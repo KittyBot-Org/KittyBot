@@ -3,7 +3,7 @@ package commands
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -84,7 +84,7 @@ func uploadToGobin(ctx context.Context, base string, files []gobinFile) (string,
 		Key     string `json:"key"`
 		Message string `json:"message"`
 	}
-	_ = json.NewDecoder(response.Body).Decode(&document)
+	_ = json.UnmarshalRead(response.Body, &document)
 	if response.StatusCode >= 300 {
 		if document.Message != "" {
 			return "", fmt.Errorf("gobin answered %d: %s", response.StatusCode, document.Message)

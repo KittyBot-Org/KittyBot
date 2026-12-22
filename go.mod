@@ -3,15 +3,14 @@ module github.com/kittybot-org/kittybot
 go 1.27.4
 
 require (
-	github.com/disgoorg/disgo v0.21.0
+	github.com/disgoorg/disgo v0.21.1-0.20261222031413-87bff1dfc0ae
 	github.com/disgoorg/disgolink/v4 v4.0.0-20261215234851-9088f1afe71a
-	github.com/disgoorg/json v1.2.0
 	github.com/disgoorg/lavalyrics-plugin v0.0.0-20260312193810-d46747de2505
 	github.com/disgoorg/lavaqueue-plugin v0.0.0-20261216114829-45fe0ac1a9a1
 	github.com/disgoorg/lavasearch-plugin v1.0.1-0.20260312193506-3747cde18669
 	github.com/disgoorg/lavasrc-plugin v1.0.1-0.20250427211544-8f821a5e8078
-	github.com/disgoorg/omit v1.0.0
-	github.com/disgoorg/snowflake/v2 v2.0.3
+	github.com/disgoorg/omit v1.0.1-0.20261221021035-bff554f38b6d
+	github.com/disgoorg/snowflake/v2 v2.0.4-0.20261221021048-ba30388a9cbf
 	github.com/disgoorg/sponsorblock-plugin v1.0.1-0.20261221202958-9f5c86b0910b
 	github.com/exaring/otelpgx v0.13.0
 	github.com/gorilla/websocket v1.5.3
@@ -43,7 +42,7 @@ require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.4 // indirect
-	github.com/klauspost/compress v1.20.5 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/nats-io/nkeys v0.4.17 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
@@ -53,11 +52,11 @@ require (
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/grpc v1.85.0 // indirect

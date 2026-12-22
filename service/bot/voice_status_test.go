@@ -1,7 +1,7 @@
 package bot
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -57,8 +57,10 @@ func TestVoiceStatus(t *testing.T) {
 	var sent []string
 	status := http.StatusNoContent
 	discordAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Status string }
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		var body struct {
+			Status string `json:"status"`
+		}
+		_ = json.UnmarshalRead(r.Body, &body)
 		mu.Lock()
 		defer mu.Unlock()
 		sent = append(sent, r.Method+" "+r.URL.Path+" "+body.Status)

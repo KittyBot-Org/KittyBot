@@ -307,7 +307,7 @@ func (m *Moderation) refresh(ctx context.Context, report dbsqlc.Report) {
 	}
 	components := m.render(ctx, report, actions, true)
 	if _, err = m.Rest.UpdateMessage(snowflake.ID(report.LogChannelID), snowflake.ID(report.LogMessageID), discord.MessageUpdate{
-		Components:      &components,
+		Components:      omit.New(components),
 		AllowedMentions: &discord.AllowedMentions{},
 	}, rest.WithCtx(ctx)); err != nil && !rest.IsJSONErrorCode(err, rest.JSONErrorCodeUnknownMessage) {
 		slog.ErrorContext(ctx, "failed to update the report's log message", slog.Int64("report_id", report.ID), tint.Err(err))

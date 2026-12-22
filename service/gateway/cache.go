@@ -1,6 +1,9 @@
 package gateway
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+
 	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
@@ -22,6 +25,49 @@ func NewCache() *Cache {
 			cache.FlagVoiceStates,
 		)),
 	}
+}
+
+// decodeEvent decodes the events that Handle and logEvent look at. It returns nil for all others, which are only passed on.
+func decodeEvent(eventType gateway.EventType, data jsontext.Value) (gateway.EventData, error) {
+	switch eventType {
+	case gateway.EventTypeReady:
+		return decode[gateway.EventReady](data)
+	case gateway.EventTypeGuildCreate:
+		return decode[gateway.EventGuildCreate](data)
+	case gateway.EventTypeGuildUpdate:
+		return decode[gateway.EventGuildUpdate](data)
+	case gateway.EventTypeGuildDelete:
+		return decode[gateway.EventGuildDelete](data)
+	case gateway.EventTypeChannelCreate:
+		return decode[gateway.EventChannelCreate](data)
+	case gateway.EventTypeChannelUpdate:
+		return decode[gateway.EventChannelUpdate](data)
+	case gateway.EventTypeChannelDelete:
+		return decode[gateway.EventChannelDelete](data)
+	case gateway.EventTypeGuildRoleCreate:
+		return decode[gateway.EventGuildRoleCreate](data)
+	case gateway.EventTypeGuildRoleUpdate:
+		return decode[gateway.EventGuildRoleUpdate](data)
+	case gateway.EventTypeGuildRoleDelete:
+		return decode[gateway.EventGuildRoleDelete](data)
+	case gateway.EventTypeGuildMemberAdd:
+		return decode[gateway.EventGuildMemberAdd](data)
+	case gateway.EventTypeGuildMemberUpdate:
+		return decode[gateway.EventGuildMemberUpdate](data)
+	case gateway.EventTypeInteractionCreate:
+		return decode[gateway.EventInteractionCreate](data)
+	case gateway.EventTypeGuildMemberRemove:
+		return decode[gateway.EventGuildMemberRemove](data)
+	case gateway.EventTypeVoiceStateUpdate:
+		return decode[gateway.EventVoiceStateUpdate](data)
+	}
+	return nil, nil
+}
+
+func decode[T gateway.EventData](data jsontext.Value) (gateway.EventData, error) {
+	var event T
+	err := json.Unmarshal(data, &event)
+	return event, err
 }
 
 func (c *Cache) Handle(event gateway.EventData) {

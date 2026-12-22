@@ -2,7 +2,7 @@ package bot
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -217,7 +217,7 @@ func (g *remoteGateway) onEvent(msg *nats.Msg) {
 	if event.ShardCount != 0 {
 		g.lastShardCount.Store(int64(event.ShardCount))
 	}
-	data, err := gateway.UnmarshalEventData(event.Data, event.Type)
+	eventType, data, err := event.Decode()
 	if err != nil {
 		slog.Error("failed to unmarshal gateway event", slog.String("type", string(event.Type)), tint.Err(err))
 		return
@@ -225,5 +225,5 @@ func (g *remoteGateway) onEvent(msg *nats.Msg) {
 	if g.client == nil {
 		return
 	}
-	g.client.EventManager.HandleGatewayEvent(g, event.Type, event.Sequence, data)
+	g.client.EventManager.HandleGatewayEvent(g, eventType, event.Sequence, data)
 }

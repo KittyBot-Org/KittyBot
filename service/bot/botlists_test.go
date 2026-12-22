@@ -2,7 +2,9 @@ package bot
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +20,7 @@ import (
 
 type botListRequest struct {
 	method, path, auth, contentType string
-	body                            json.RawMessage
+	body                            jsontext.Value
 }
 
 // fakeBotLists sends the bot lists' requests to a test server instead, and returns what it got.
@@ -76,7 +78,14 @@ func checkRequests(t *testing.T, got []botListRequest, want []botListRequest) {
 		if got[i].method != want[i].method || got[i].path != want[i].path || got[i].auth != want[i].auth || got[i].contentType != "application/json" {
 			t.Errorf("request %d = %s %s auth %q type %q, want %s %s auth %q", i, got[i].method, got[i].path, got[i].auth, got[i].contentType, want[i].method, want[i].path, want[i].auth)
 		}
-		if want[i].body != nil && string(got[i].body) != string(want[i].body) {
+		if want[i].body == nil {
+			continue
+		}
+		// Maps come out in a random order, so sort the keys of both.
+		if err := errors.Join(got[i].body.Canonicalize(), want[i].body.Canonicalize()); err != nil {
+			t.Errorf("request %d body %s: %v", i, got[i].body, err)
+		}
+		if string(got[i].body) != string(want[i].body) {
 			t.Errorf("request %d body = %s, want %s", i, got[i].body, want[i].body)
 		}
 	}
@@ -113,8 +122,8 @@ func TestPostStats(t *testing.T) {
 	client, requests := fakeBotLists(t)
 	postStats(context.Background(), client, BotListsConfig{TopGG: "tg", DiscordBotListCom: "dbl"}, 42, botStats{Guilds: 1234, Users: 56789, VoiceConnections: 12, Shards: 2})
 	checkRequests(t, requests(), []botListRequest{
-		{method: http.MethodPatch, path: "/api/v1/projects/@me/metrics", auth: "Bearer tg", body: json.RawMessage(`{"server_count":1234,"shard_count":2}`)},
-		{method: http.MethodPost, path: "/api/v1/bots/42/stats", auth: "dbl", body: json.RawMessage(`{"guilds":1234,"users":56789,"voice_connections":12}`)},
+		{method: http.MethodPatch, path: "/api/v1/projects/@me/metrics", auth: "Bearer tg", body: jsontext.Value(`{"server_count":1234,"shard_count":2}`)},
+		{method: http.MethodPost, path: "/api/v1/bots/42/stats", auth: "dbl", body: jsontext.Value(`{"guilds":1234,"users":56789,"voice_connections":12}`)},
 	})
 }
 
