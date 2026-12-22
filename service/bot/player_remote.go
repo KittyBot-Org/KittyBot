@@ -326,6 +326,7 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 	snapshot.DJ = b.djSnapshot(ctx, guildID, player != nil && player.Node != nil)
 	snapshot.Votes = b.voteSnapshot(guildID)
 	snapshot.Chapters = []botwire.Chapter{}
+	snapshot.Segments = []botwire.Segment{}
 	if player == nil || player.Node == nil {
 		return snapshot
 	}
@@ -334,6 +335,9 @@ func (b *Bot) playerSnapshot(ctx context.Context, guildID snowflake.ID) *botwire
 		snapshot.Chapters = chapters
 	}
 	snapshot.ChaptersFailed = b.ChaptersFailed(player)
+	if segments := b.Segments(player); segments != nil {
+		snapshot.Segments = segments
+	}
 	snapshot.Autoplay = b.Autoplay(ctx, guildID)
 	snapshot.Paused = player.Paused
 	snapshot.Volume = player.Volume

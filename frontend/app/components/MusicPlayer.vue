@@ -90,6 +90,19 @@ const chapterMarks = computed(() => {
   return length > 0 ? chapters.value.slice(1).map((chapter) => (chapter.start / length) * 100) : [];
 });
 
+// The parts SponsorBlock skips, with where they are on the slider, in percent.
+const segments = computed(() => player.value?.segments ?? []);
+const segmentMarks = computed(() => {
+  const length = track.value?.length ?? 0;
+  if (length <= 0) {
+    return [];
+  }
+  return segments.value.map((segment) => {
+    const left = Math.min((segment.start / length) * 100, 100);
+    return { left, width: Math.min((segment.end / length) * 100, 100) - left };
+  });
+});
+
 const volume = ref<number | null>(null);
 const shownVolume = computed(() => volume.value ?? player.value?.volume ?? 100);
 async function setVolume(value: number | undefined) {
@@ -401,6 +414,13 @@ async function removeLiked(id: number) {
                       @update:model-value="(value) => (seeking = value ?? null)"
                       @change="seek(seeking ?? undefined)"
                     />
+                    <!-- The parts SponsorBlock skips. -->
+                    <span
+                      v-for="(mark, i) in segmentMarks"
+                      :key="`segment-${i}`"
+                      class="pointer-events-none absolute top-1/2 h-1.5 min-w-0.5 -translate-y-1/2 rounded-full bg-warning"
+                      :style="{ left: `${mark.left}%`, width: `${mark.width}%` }"
+                    />
                     <!-- Gaps in the bar where chapters start. -->
                     <span
                       v-for="(mark, i) in chapterMarks"
@@ -429,6 +449,13 @@ async function removeLiked(id: number) {
                       </span>
                     </UTooltip>
                     <span>{{ formatDuration(track.length) }}</span>
+                  </div>
+                  <div v-if="segments.length" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted">
+                    <span class="flex items-center gap-1.5">
+                      <span class="h-1.5 w-3 rounded-full bg-warning" />
+                      SponsorBlock skips
+                    </span>
+                    <span v-for="(segment, i) in segments" :key="i">{{ segment.label }} {{ formatDuration(segment.start) }}–{{ formatDuration(segment.end) }}</span>
                   </div>
                 </div>
 

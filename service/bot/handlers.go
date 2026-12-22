@@ -66,6 +66,7 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 	case lavaqueue.QueueEndEvent:
 		slog.Info("queue end", slog.String("guild", e.GuildID().String()))
 		b.chapters.Delete(e.GuildID())
+		b.segments.Delete(e.GuildID())
 		b.PlayerChanged(e.GuildID())
 		go b.runAutoplay(e.GuildID())
 
@@ -76,6 +77,8 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 	case *disgolink.PlayerTrackStartEvent:
 		// The state is still the last song's.
 		b.moved(e.Player, b.playheads.started(e.GuildID))
+		// The same song can play again with other categories. Its segments only load after this.
+		b.segments.Delete(e.GuildID)
 		b.PlayerChanged(e.GuildID)
 
 	case *disgolink.PlayerTrackEndEvent:
@@ -90,6 +93,14 @@ func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 
 	case *sponsorblock.ChaptersLoadFailedEvent:
 		b.onChaptersLoadFailed(e.Player, e.GuildID, e.Message)
+		b.PlayerChanged(e.GuildID)
+
+	case *sponsorblock.SegmentsLoadedEvent:
+		b.onSegmentsLoaded(e.Player, e.GuildID, e.Segments)
+		b.PlayerChanged(e.GuildID)
+
+	case *sponsorblock.SegmentSkippedEvent:
+		b.onSegmentSkipped(e.Player, e.Segment)
 		b.PlayerChanged(e.GuildID)
 
 	case *disgolink.PlayerWebSocketClosedEvent:

@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -103,6 +104,22 @@ func chapterLine(chapters []botwire.Chapter, current int) string {
 		return fmt.Sprintf("-# %d chapters", len(chapters))
 	}
 	return fmt.Sprintf("-# Chapter %d of %d · **%s**", current+1, len(chapters), ui.Trim(chapters[current].Name, 100))
+}
+
+// segmentLine says what SponsorBlock skips of the playing song.
+func segmentLine(segments []botwire.Segment) string {
+	var labels []string
+	var skipped int64
+	// The segments are sorted by start, and can overlap.
+	var end int64
+	for _, segment := range segments {
+		if !slices.Contains(labels, segment.Label) {
+			labels = append(labels, segment.Label)
+		}
+		skipped += max(segment.End-max(segment.Start, end), 0)
+		end = max(end, segment.End)
+	}
+	return fmt.Sprintf("-# SponsorBlock skips %s · %s", ui.FormatDuration(lavalink.Duration(skipped)*lavalink.Millisecond), strings.Join(labels, ", "))
 }
 
 // chapterMenu jumps to a chapter of the playing song. With more chapters than a menu takes, it shows the ones around

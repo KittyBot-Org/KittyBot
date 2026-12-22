@@ -292,6 +292,8 @@ export interface Player {
   chapters: Chapter[];
   // chapters_failed is true when the playing song's chapters couldn't be loaded, so it isn't known whether it has any.
   chapters_failed: boolean;
+  // segments are the parts of the playing song SponsorBlock skips. Empty when it skips none.
+  segments: Segment[];
 }
 
 // Lyrics are a song's lyrics. Synced lyrics have lines with when each is sung, in milliseconds into the song.
@@ -523,6 +525,15 @@ export interface SharedPlaylist {
   query?: string;
   tracks_count: number;
   tracks?: PlaylistSong[];
+}
+
+// Segment is a part of a song SponsorBlock skips, from start to end in milliseconds.
+export interface Segment {
+  category: string;
+  // label is what the settings call the category.
+  label: string;
+  start: number;
+  end: number;
 }
 
 // Chapter is a named part of a song, from start to end in milliseconds.

@@ -268,6 +268,9 @@ func (c *commands) nowPlayingView(ctx context.Context, guildID snowflake.ID) (ui
 	} else if c.ChaptersFailed(player) {
 		content += "\n-# Couldn't load the chapters"
 	}
+	if segments := c.Segments(player); len(segments) > 0 {
+		content += "\n" + segmentLine(segments)
+	}
 
 	loop := ""
 	switch queue.Mode {

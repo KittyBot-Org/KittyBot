@@ -284,11 +284,22 @@ type Player struct {
 	Chapters []Chapter `json:"chapters"`
 	// ChaptersFailed is true when the playing song's chapters couldn't be loaded, so it isn't known whether it has any.
 	ChaptersFailed bool `json:"chapters_failed"`
+	// Segments are the parts of the playing song SponsorBlock skips. Empty when it skips none.
+	Segments []Segment `json:"segments"`
 }
 
 // Chapter is a part of a song with a name, from Start to End in milliseconds.
 type Chapter struct {
 	Name  string `json:"name"`
+	Start int64  `json:"start"`
+	End   int64  `json:"end"`
+}
+
+// Segment is a part of a song SponsorBlock skips, from Start to End in milliseconds.
+type Segment struct {
+	Category string `json:"category"`
+	// Label is what the settings call the category.
+	Label string `json:"label"`
 	Start int64  `json:"start"`
 	End   int64  `json:"end"`
 }
@@ -567,6 +578,16 @@ var SponsorBlockCategories = []SponsorBlockCategory{
 	{sponsorblock.SegmentCategoryOutro, "Outros", "Endcards and credits"},
 	{sponsorblock.SegmentCategoryPreview, "Previews", "Recaps and previews of what comes"},
 	{sponsorblock.SegmentCategoryFiller, "Filler", "Tangents and jokes that aren't needed"},
+}
+
+// SponsorBlockLabel is what the settings call the category, or the category itself when they don't offer it.
+func SponsorBlockLabel(category string) string {
+	for _, c := range SponsorBlockCategories {
+		if c.Category == category {
+			return c.Label
+		}
+	}
+	return category
 }
 
 // IsSponsorBlockCategory reports whether the settings offer the category.

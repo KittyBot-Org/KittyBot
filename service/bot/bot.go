@@ -181,6 +181,8 @@ type Bot struct {
 	autoplayRan sync.Map
 	// chapters are the chapters of each guild's playing song, see Chapters.
 	chapters sync.Map
+	// segments are the parts SponsorBlock skips of each guild's playing song, see Segments.
+	segments sync.Map
 
 	// commands are the application commands the bot registers, which the website counts.
 	commands []discord.ApplicationCommandCreate
