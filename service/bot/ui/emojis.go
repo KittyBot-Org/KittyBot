@@ -40,6 +40,27 @@ const (
 	IconUnlike    = "kb_i_unlike"
 	IconBell      = "kb_i_bell"
 	IconKnob      = "kb_i_knob"
+
+	// The website's link previews use these, by name (see service/backend/linkpreview.go).
+	IconDashboard  = "kb_i_dashboard"
+	IconCommands   = "kb_i_commands"
+	IconHeadphones = "kb_i_headphones"
+	IconStatus     = "kb_i_status"
+	IconLock       = "kb_i_lock"
+	IconChat       = "kb_i_chat"
+	IconCode       = "kb_i_code"
+	IconShield     = "kb_i_shield"
+	IconTag        = "kb_i_tag"
+	IconDoor       = "kb_i_door"
+	IconSparkle    = "kb_i_sparkle"
+	IconOnline     = "kb_i_online"
+	IconOffline    = "kb_i_offline"
+	IconWarning    = "kb_i_warning"
+	IconUser       = "kb_i_user"
+	IconHome       = "kb_i_home"
+	IconBlock      = "kb_i_block"
+	IconSettings   = "kb_i_settings"
+	IconPlaylist   = "kb_i_playlist"
 )
 
 // Icon returns the application emoji with the given name as message markup.

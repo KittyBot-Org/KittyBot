@@ -20,12 +20,6 @@ import (
 // The link text may be wrapped in backticks and may contain escaped characters like \].
 var trackRegex = regexp.MustCompile(`\[(?:\\.|[^\]\\])*]\(<(?P<url>[^>]+)>\)`)
 
-// likedSongsCommand opens the user's liked songs, where they are played and removed.
-var likedSongsCommand = discord.SlashCommandCreate{
-	Name:        "liked-songs",
-	Description: "Shows your liked songs, to play or remove them",
-}
-
 func findTrackURL(content string) string {
 	allMatches := trackRegex.FindAllStringSubmatch(content, -1)
 	if allMatches == nil || len(allMatches) == 0 || len(allMatches[0]) == 0 {

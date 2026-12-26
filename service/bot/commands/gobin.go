@@ -28,9 +28,6 @@ const defaultGobinURL = "https://xgob.in"
 // maxGobinFile is the largest file uploaded. Bigger ones are skipped, like files that aren't text.
 const maxGobinFile = 1 << 20
 
-// uploadMessageCommand uploads the text files of a message, or its text when it has none.
-var uploadMessageCommand = discord.MessageCommandCreate{Name: "Upload to hastebin"}
-
 // gobinFile is one file of a gobin document.
 type gobinFile struct {
 	Name        string

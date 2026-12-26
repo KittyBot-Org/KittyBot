@@ -11,6 +11,7 @@ import (
 
 	"github.com/topi314/tint"
 
+	"github.com/kittybot-org/kittybot/internal/commandinfo"
 	"github.com/kittybot-org/kittybot/internal/config"
 	"github.com/kittybot-org/kittybot/internal/log"
 	"github.com/kittybot-org/kittybot/internal/otel"
@@ -56,7 +57,7 @@ func main() {
 
 	b.Discord.AddEventListeners(commands.New(b))
 
-	if err = b.Start(commands.Commands); err != nil {
+	if err = b.Start(commandinfo.Commands); err != nil {
 		slog.Error("failed to start bot", tint.Err(err))
 		return
 	}

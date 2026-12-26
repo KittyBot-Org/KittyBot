@@ -14,7 +14,10 @@ func Dist() (fs.FS, error) {
 }
 
 // Handler serves a short message for non-API routes when built with -tags dev.
-func Handler() (http.Handler, error) {
+// Head returns tags for a page's <head>; dev builds have no pages to put them in.
+type Head func(r *http.Request) []byte
+
+func Handler(Head) (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

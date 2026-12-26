@@ -1,5 +1,5 @@
-// Package commandinfo holds what both the bot's /help and the website's commands page say about the commands,
-// beyond what Discord stores.
+// Package commandinfo holds KittyBot's commands and what the bot's /help and the website say about them. The bot
+// registers the commands from here, and the website reads them from here instead of asking Discord.
 package commandinfo
 
 // Category groups commands by what they are for.

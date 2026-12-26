@@ -35,16 +35,36 @@ var compressible = map[string]bool{
 	".svg": true, ".txt": true, ".xml": true, ".map": true, ".webmanifest": true,
 }
 
-func Handler() (http.Handler, error) {
+// Head returns tags for a page's <head>, like its link preview. They go into the app shell, since link previews don't
+// run the app. nil leaves the shell as it is.
+type Head func(r *http.Request) []byte
+
+// newAsset hashes data and, if compress and it pays off, gzips it.
+func newAsset(data []byte, compress bool) *asset {
+	sum := sha256.Sum256(data)
+	a := &asset{data: data, etag: `"` + hex.EncodeToString(sum[:8]) + `"`}
+	if compress && len(data) > 512 {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		_, _ = zw.Write(data)
+		_ = zw.Close()
+		if buf.Len() < len(data) {
+			a.gz = buf.Bytes()
+		}
+	}
+	return a
+}
+
+func Handler(head Head) (http.Handler, error) {
 	root, err := Dist()
 	if err != nil {
 		return nil, err
 	}
-	return handlerFor(root)
+	return handlerFor(root, head)
 }
 
-// handlerFor serves a built Nuxt app from root with ETags, gzip and cache headers.
-func handlerFor(root fs.FS) (http.Handler, error) {
+// handlerFor serves a built Nuxt app from root with ETags, gzip and cache headers. head may be nil.
+func handlerFor(root fs.FS, head Head) (http.Handler, error) {
 	// Embedded files have no modification time, so http.FileServer can't answer
 	// conditional requests. Hash and pre-compress everything once instead.
 	assets := make(map[string]*asset)
@@ -56,18 +76,7 @@ func handlerFor(root fs.FS) (http.Handler, error) {
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(data)
-		a := &asset{data: data, etag: `"` + hex.EncodeToString(sum[:8]) + `"`}
-		if compressible[strings.ToLower(path.Ext(p))] && len(data) > 512 {
-			var buf bytes.Buffer
-			zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
-			_, _ = zw.Write(data)
-			_ = zw.Close()
-			if buf.Len() < len(data) {
-				a.gz = buf.Bytes()
-			}
-		}
-		assets[p] = a
+		assets[p] = newAsset(data, compressible[strings.ToLower(path.Ext(p))])
 		return nil
 	})
 	if err != nil {
@@ -112,6 +121,13 @@ func handlerFor(root fs.FS) (http.Handler, error) {
 			// The app shell must be revalidated so new deploys are picked up.
 			h.Set("Cache-Control", "no-cache")
 		}
+		if head != nil && path.Ext(name) == ".html" {
+			// Link preview bots may get more than browsers.
+			h.Add("Vary", "User-Agent")
+			if tags := head(r); len(tags) > 0 {
+				a = withHead(a, tags)
+			}
+		}
 		h.Set("ETag", a.etag)
 
 		body := a.data
@@ -125,6 +141,19 @@ func handlerFor(root fs.FS) (http.Handler, error) {
 		}
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
 	}), nil
+}
+
+// withHead returns a copy of the page a with tags at the end of its <head>.
+func withHead(a *asset, tags []byte) *asset {
+	end := bytes.Index(a.data, []byte("</head>"))
+	if end < 0 {
+		return a
+	}
+	data := make([]byte, 0, len(a.data)+len(tags))
+	data = append(data, a.data[:end]...)
+	data = append(data, tags...)
+	data = append(data, a.data[end:]...)
+	return newAsset(data, true)
 }
 
 // isFile reports whether a path asks for a file instead of a page. No page has a dot in its last part.

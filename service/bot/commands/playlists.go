@@ -13,16 +13,11 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kittybot-org/kittybot/internal/commandinfo"
 	"github.com/kittybot-org/kittybot/internal/db/dbsqlc"
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
-
-// playlistCommand opens the playlist menu, where playlists are made, filled, played, renamed and deleted.
-var playlistCommand = discord.SlashCommandCreate{
-	Name:        "playlist",
-	Description: "Shows your playlists, to play, fill and change them",
-}
 
 // maxPlaylistName keeps playlist names short enough for Discord's select menus, like the website does.
 const maxPlaylistName = 100
@@ -90,8 +85,8 @@ func (c *commands) OnPlaylistAdd(e *handler.ComponentEvent) error {
 	if err != nil {
 		return e.CreateMessage(libraryError(err, "Failed to get playlist"))
 	}
-	sources := make([]discord.StringSelectMenuOption, len(searchSources))
-	for i, source := range searchSources {
+	sources := make([]discord.StringSelectMenuOption, len(commandinfo.SearchSources))
+	for i, source := range commandinfo.SearchSources {
 		sources[i] = discord.NewStringSelectMenuOption(source.Name, source.Value)
 	}
 	return e.Modal(discord.NewModalCreate(e.Data.CustomID(), "Add to "+ui.Trim(playlist.Name, 38),

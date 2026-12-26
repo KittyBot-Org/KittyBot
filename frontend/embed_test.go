@@ -18,7 +18,7 @@ func TestHandlerCachingAndGzip(t *testing.T) {
 		"index.html":           {Data: []byte("<!doctype html><title>app</title>" + strings.Repeat(" ", 600))},
 		"_nuxt/entry.abc12.js": {Data: []byte(js)},
 		"favicon.png":          {Data: []byte("\x89PNG....")},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,5 +75,38 @@ func TestHandlerCachingAndGzip(t *testing.T) {
 	// Already-compressed formats are served as-is.
 	if res := do("/favicon.png", map[string]string{"Accept-Encoding": "gzip"}); res.Header.Get("Content-Encoding") != "" {
 		t.Fatal("png should not be gzipped")
+	}
+}
+
+func TestHandlerHead(t *testing.T) {
+	h, err := handlerFor(fstest.MapFS{
+		"index.html":  {Data: []byte("<!doctype html><head><title>app</title></head><body></body>")},
+		"favicon.png": {Data: []byte("\x89PNG....")},
+	}, func(r *http.Request) []byte {
+		return []byte(`<meta property="og:url" content="` + r.URL.Path + `">`)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) (*http.Response, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		body, _ := io.ReadAll(rec.Result().Body)
+		return rec.Result(), string(body)
+	}
+
+	res, body := get("/commands")
+	if want := `<title>app</title><meta property="og:url" content="/commands"></head>`; !strings.Contains(body, want) {
+		t.Fatalf("head tags missing: %s", body)
+	}
+	_, other := get("/status")
+	if !strings.Contains(other, `content="/status"`) {
+		t.Fatalf("head tags of /status missing: %s", other)
+	}
+	if etag := res.Header.Get("ETag"); etag == "" || etag == func() string { r, _ := get("/status"); return r.Header.Get("ETag") }() {
+		t.Fatalf("pages with different heads share the ETag %q", etag)
+	}
+	if _, png := get("/favicon.png"); strings.Contains(png, "og:url") {
+		t.Fatal("head tags went into a file")
 	}
 }

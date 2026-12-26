@@ -52,15 +52,7 @@ export default defineNuxtConfig({
         { name: "viewport", content: "width=device-width, initial-scale=1" },
         { name: "description", content: "KittyBot is a free Discord bot with music, tags, moderation and more." },
         { name: "theme-color", content: "#5c5fea" },
-        { property: "og:title", content: "KittyBot" },
-        { property: "og:description", content: "A free Discord bot with music, tags, moderation and more." },
-        // Link previews need the image's full address; Discord and Twitter skip relative ones.
-        { property: "og:image", content: "https://kittybot.de/SocialMediaPreview.png" },
-        { property: "og:image:width", content: "1200" },
-        { property: "og:image:height", content: "630" },
-        { property: "og:url", content: "https://kittybot.de" },
-        { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:image", content: "https://kittybot.de/SocialMediaPreview.png" },
+        // The Open Graph tags and Discord's component embed differ by page, so the backend writes them into each page.
       ],
       link: [
         { rel: "icon", type: "image/png", href: "/favicon.png" },

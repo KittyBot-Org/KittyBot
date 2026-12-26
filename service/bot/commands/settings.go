@@ -7,7 +7,6 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
@@ -16,13 +15,6 @@ import (
 	"github.com/kittybot-org/kittybot/service/bot"
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
-
-var settingsCommand = discord.SlashCommandCreate{
-	Name:                     "settings",
-	Description:              "Opens the settings panel of this server",
-	DefaultMemberPermissions: omit.NewPtr(discord.PermissionManageGuild),
-	Contexts:                 guildOnly,
-}
 
 // messagePreview is how much of a join or leave message the panel shows.
 const messagePreview = 300

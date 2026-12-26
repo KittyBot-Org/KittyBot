@@ -20,28 +20,6 @@ import (
 // Reports, ported from the 2022 Go rewrite: members report messages or members, AutoMod reports what it catches,
 // and moderators confirm and act on the reports from the moderation log channel.
 
-var guildOnly = []discord.InteractionContextType{discord.InteractionContextTypeGuild}
-
-var reportMessageCommand = discord.MessageCommandCreate{
-	Name:     "Report message",
-	Contexts: guildOnly,
-}
-
-// reportUserAppCommand reports a member from their Apps menu, like /report does.
-var reportUserAppCommand = discord.UserCommandCreate{
-	Name:     "Report user",
-	Contexts: guildOnly,
-}
-
-var reportUserCommand = discord.SlashCommandCreate{
-	Name:        "report",
-	Description: "Reports a member to the moderators",
-	Contexts:    guildOnly,
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionUser{Name: "user", Description: "The member to report", Required: true},
-	},
-}
-
 // reportError answers a failed report command, explaining what's wrong when the user can do something about it.
 func reportError(err error, message string, a ...any) discord.MessageCreate {
 	switch {

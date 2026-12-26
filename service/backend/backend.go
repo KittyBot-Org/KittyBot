@@ -60,10 +60,10 @@ type Server struct {
 	// shardCount caches how many shards there are, and lastShardCount is the last known number.
 	shardCount     *ttlcache.Cache[string, int]
 	lastShardCount atomic.Int64
-	// commands caches the bot's application commands.
-	commands *ttlcache.Cache[string, []discord.ApplicationCommand]
 	// application caches the bot's application, which says whether it has the Server Members intent.
 	application *ttlcache.Cache[string, discord.Application]
+	// emojis caches the IDs of the bot's application emojis by name, which link previews show.
+	emojis *ttlcache.Cache[string, icons]
 	// countedVotes keeps a retried vote webhook from counting twice.
 	countedVotes countedVotes
 }
@@ -148,7 +148,7 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 		stats:         ttlcache.New[string, stats](time.Minute),
 		status:        ttlcache.New[string, serviceStatus](5 * time.Second),
 		started:       time.Now(),
-		commands:      ttlcache.New[string, []discord.ApplicationCommand](10 * time.Minute),
+		emojis:        ttlcache.New[string, icons](10 * time.Minute),
 		application:   ttlcache.New[string, discord.Application](10 * time.Minute),
 	}, nil
 }

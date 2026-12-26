@@ -18,21 +18,6 @@ import (
 
 var commandNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 
-// tagsCommand opens the server's tag list, where tags are made, found, sent, changed and published.
-var tagsCommand = discord.SlashCommandCreate{
-	Name:        "tags",
-	Description: "Lists this server's tags, to make, find, send and change them",
-}
-
-// tagCommand sends a tag. It is its own command, so sending one, the thing members do most, is short to type.
-var tagCommand = discord.SlashCommandCreate{
-	Name:        "tag",
-	Description: "Sends a tag",
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionString{Name: "name", Description: "The tag name", Required: true, Autocomplete: true},
-	},
-}
-
 // tagContentModal asks for a tag's content, filled with its current content when editing.
 func tagContentModal(customID string, title string, content string) discord.ModalCreate {
 	input := discord.NewParagraphTextInput("content").WithMaxLength(2000)

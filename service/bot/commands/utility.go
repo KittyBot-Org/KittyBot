@@ -11,7 +11,6 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/kittybot-org/kittybot/service/bot/ui"
@@ -19,33 +18,6 @@ import (
 
 // webClient calls gobin, the translate service and Discord's file links. Its timeout keeps a hanging service from swallowing the reply.
 var webClient = &http.Client{Timeout: 10 * time.Second}
-
-var hastebinCommand = discord.SlashCommandCreate{
-	Name:        "hastebin",
-	Description: "Uploads text and files to hastebin",
-}
-
-var translateCommand = discord.SlashCommandCreate{
-	Name:        "translate",
-	Description: "Translates text",
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionString{Name: "to", Description: "The target language, for example en", Required: true, Autocomplete: true},
-		discord.ApplicationCommandOptionString{Name: "from", Description: "The source language, defaults to auto", Autocomplete: true},
-	},
-}
-
-var stealEmoteCommand = discord.SlashCommandCreate{
-	Name:                     "steal-emote",
-	Description:              "Adds an emote to this server",
-	Contexts:                 guildOnly,
-	DefaultMemberPermissions: omit.NewPtr(discord.PermissionManageGuildExpressions),
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionString{Name: "name", Description: "The new emote name", Required: true},
-		discord.ApplicationCommandOptionString{Name: "emote", Description: "An emote mention or name"},
-		discord.ApplicationCommandOptionString{Name: "emote-id", Description: "An emote id"},
-		discord.ApplicationCommandOptionString{Name: "url", Description: "A direct image URL"},
-	},
-}
 
 // visibility carries a command's ephemeral option into the custom id of the modal it opens, since the modal's own
 // interaction doesn't have the option.

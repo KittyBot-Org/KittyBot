@@ -3,12 +3,14 @@ package backend
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/disgoorg/disgo"
@@ -76,7 +78,17 @@ type stats struct {
 }
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
-	info, err := s.stats.Get("", func() (stats, error) {
+	info, err := s.loadInfo(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to load the stats")
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// loadInfo returns the numbers the home page shows, cached for a while.
+func (s *Server) loadInfo(ctx context.Context) (stats, error) {
+	return s.stats.Get("", func() (stats, error) {
 		info := stats{
 			Guilds:  s.Cache.GuildsLen(),
 			Library: "disgo " + disgo.Version,
@@ -84,12 +96,12 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		for guild := range s.Cache.Guilds() {
 			info.Users += guild.MemberCount
 		}
-		if gateways, err := gatewaywire.RequestInfo(r.Context(), s.NATS); err == nil {
+		if gateways, err := gatewaywire.RequestInfo(ctx, s.NATS); err == nil {
 			info.Shards = gateways.ShardCount
 		} else {
-			slog.ErrorContext(r.Context(), "failed to get shards", tint.Err(err))
+			slog.ErrorContext(ctx, "failed to get shards", tint.Err(err))
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if botStats, err := botwire.RequestStats(ctx, s.NATS, botwire.StatsRequest{}); err == nil {
 			info.Players = botStats.Players
@@ -98,15 +110,10 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 			info.Commit = botStats.Commit
 			info.Started = botStats.Started
 		} else {
-			slog.ErrorContext(r.Context(), "failed to get bot stats", tint.Err(err))
+			slog.ErrorContext(ctx, "failed to get bot stats", tint.Err(err))
 		}
 		return info, nil
 	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load the stats")
-		return
-	}
-	writeJSON(w, http.StatusOK, info)
 }
 
 func (s *Server) handleShards(w http.ResponseWriter, r *http.Request) {
@@ -183,16 +190,8 @@ type rawOption struct {
 	Options     []rawOption                          `json:"options"`
 }
 
-func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
-	commands, err := s.commands.Get("", func() ([]discord.ApplicationCommand, error) {
-		return s.Rest.GetGlobalCommands(s.ApplicationID, false, rest.WithCtx(r.Context()))
-	})
-	if err != nil {
-		slog.ErrorContext(r.Context(), "failed to get commands", tint.Err(err))
-		writeError(w, http.StatusInternalServerError, "Failed to load the commands")
-		return
-	}
-
+func (s *Server) handleCommands(w http.ResponseWriter, _ *http.Request) {
+	commands := botCommands()
 	categoryOf := make(map[string]string)
 	categories := make([]string, 0, len(commandinfo.Categories))
 	for _, category := range commandinfo.Categories {
@@ -203,16 +202,7 @@ func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entries := make([]command, 0, len(commands))
-	for _, applicationCommand := range commands {
-		// Go through JSON, so every kind of command and option reads the same.
-		raw, err := json.Marshal(applicationCommand)
-		if err != nil {
-			continue
-		}
-		var data rawCommand
-		if err = json.Unmarshal(raw, &data); err != nil {
-			continue
-		}
+	for _, data := range commands {
 		base := command{
 			Name:        data.Name,
 			Description: data.Description,
@@ -231,6 +221,24 @@ func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
 	slices.SortStableFunc(entries, func(a, b command) int { return strings.Compare(a.Name, b.Name) })
 	writeJSON(w, http.StatusOK, map[string]any{"categories": categories, "commands": entries})
 }
+
+// botCommands are the commands the bot registers with Discord, as Discord describes them.
+var botCommands = sync.OnceValue(func() []rawCommand {
+	commands := make([]rawCommand, 0, len(commandinfo.Commands))
+	for _, create := range commandinfo.Commands {
+		// Go through JSON, so every kind of command and option reads the same.
+		raw, err := json.Marshal(create)
+		if err != nil {
+			panic(fmt.Sprintf("encode command %s: %v", create.CommandName(), err))
+		}
+		var command rawCommand
+		if err = json.Unmarshal(raw, &command); err != nil {
+			panic(fmt.Sprintf("decode command %s: %v", create.CommandName(), err))
+		}
+		commands = append(commands, command)
+	}
+	return commands
+})
 
 func commandKind(commandType discord.ApplicationCommandType) string {
 	switch commandType {

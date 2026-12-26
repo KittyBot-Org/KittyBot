@@ -14,28 +14,6 @@ import (
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
-var Commands = []discord.ApplicationCommandCreate{
-	playCommand,
-	withEphemeral(playerCommand, "now-playing", "queue", "history", "muted"),
-	filterCommand,
-	withEphemeral(lyricsCommand),
-	withEphemeral(playlistCommand),
-	withEphemeral(likedSongsCommand),
-	withEphemeral(tagCommand),
-	withEphemeral(tagsCommand),
-	reportUserCommand,
-	reportMessageCommand,
-	reportUserAppCommand,
-	withEphemeral(modCommand),
-	withEphemeral(settingsCommand),
-	withEphemeral(aboutCommand),
-	withEphemeral(helpCommand),
-	withEphemeral(hastebinCommand),
-	uploadMessageCommand,
-	withEphemeral(translateCommand),
-	withEphemeral(stealEmoteCommand),
-}
-
 type commands struct {
 	*bot.Bot
 }

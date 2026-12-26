@@ -18,21 +18,6 @@ import (
 // Discord shows the lyrics as one message. Synced lyrics of the playing song follow it there for a while, like on the
 // website's player: the message shows the lines around the one being sung.
 
-var lyricsCommand = discord.SlashCommandCreate{
-	Name:        "lyrics",
-	Description: "Shows the lyrics of the playing song, or of another song",
-	Options: []discord.ApplicationCommandOption{
-		discord.ApplicationCommandOptionString{
-			Name:        "song",
-			Description: "The song or link to find the lyrics of, the playing song by default",
-		},
-		discord.ApplicationCommandOptionBool{
-			Name:        "live",
-			Description: "Whether the lyrics follow the playing song, on by default",
-		},
-	},
-}
-
 // maxLyricsLength keeps the lyrics with the rest of the message under Discord's 4000 characters of text.
 const maxLyricsLength = 3500
 

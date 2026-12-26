@@ -12,12 +12,6 @@ import (
 	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
-// The commands about KittyBot itself: /about shows everything about it at once, /help the commands.
-var (
-	aboutCommand = discord.SlashCommandCreate{Name: "about", Description: "Shows KittyBot's version, uptime, your vote and its links"}
-	helpCommand  = discord.SlashCommandCreate{Name: "help", Description: "Lists the commands"}
-)
-
 // about is what /about shows.
 type about struct {
 	Name, Avatar     string

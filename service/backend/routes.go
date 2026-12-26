@@ -88,7 +88,7 @@ func (s *Server) routes() (http.Handler, error) {
 		writeError(w, http.StatusNotFound, "Not found")
 	})
 
-	spa, err := frontend.Handler()
+	spa, err := frontend.Handler(s.pageHead)
 	if err != nil {
 		return nil, err
 	}

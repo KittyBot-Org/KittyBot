@@ -68,7 +68,7 @@ func helpLines(name string) []string {
 	if description, ok := commandinfo.ContextDescriptions[name]; ok {
 		return []string{fmt.Sprintf("%s · %s", commandMention(name), description)}
 	}
-	for _, command := range Commands {
+	for _, command := range commandinfo.Commands {
 		slash, ok := command.(discord.SlashCommandCreate)
 		if !ok || slash.Name != name {
 			continue
