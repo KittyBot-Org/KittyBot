@@ -39,7 +39,7 @@ func (c *commands) queueList(ctx context.Context, guildID snowflake.ID, page int
 	list := ui.List{
 		Title:  fmt.Sprintf("Queue · %d %s", len(queue.Tracks), songs(len(queue.Tracks))),
 		Notice: notice,
-		Empty:  "The queue is empty. Add songs with `/play`.",
+		Empty:  "The queue is empty. Add songs with " + ui.Command("play") + ".",
 		Page:   page,
 		Pages:  pages,
 		PageID: func(page int) string { return fmt.Sprintf("/queue/page/%d", page) },

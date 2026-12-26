@@ -60,7 +60,7 @@ func commandMention(name string) string {
 	if _, ok := commandinfo.ContextDescriptions[name]; ok {
 		return "`Apps › " + name + "`"
 	}
-	return "`/" + name + "`"
+	return ui.Command(name)
 }
 
 // helpLines lists a command, or each of its subcommands, with its description.
@@ -77,15 +77,15 @@ func helpLines(name string) []string {
 		for _, option := range slash.Options {
 			switch option := option.(type) {
 			case discord.ApplicationCommandOptionSubCommand:
-				lines = append(lines, fmt.Sprintf("`/%s %s` · %s", name, option.Name, option.Description))
+				lines = append(lines, fmt.Sprintf("%s · %s", ui.Command(name+" "+option.Name), option.Description))
 			case discord.ApplicationCommandOptionSubCommandGroup:
 				for _, sub := range option.Options {
-					lines = append(lines, fmt.Sprintf("`/%s %s %s` · %s", name, option.Name, sub.Name, sub.Description))
+					lines = append(lines, fmt.Sprintf("%s · %s", ui.Command(name+" "+option.Name+" "+sub.Name), sub.Description))
 				}
 			}
 		}
 		if len(lines) == 0 {
-			lines = []string{fmt.Sprintf("`/%s` · %s", name, slash.Description)}
+			lines = []string{fmt.Sprintf("%s · %s", ui.Command(name), slash.Description)}
 		}
 		return lines
 	}

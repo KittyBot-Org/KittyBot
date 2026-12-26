@@ -24,7 +24,7 @@ import (
 func reportError(err error, message string, a ...any) discord.MessageCreate {
 	switch {
 	case errors.Is(err, moderation.ErrDisabled):
-		return ui.CreateError("Reports aren't set up on this server yet. A server manager can pick a moderation log channel in `/settings` or on the website.")
+		return ui.CreateError("Reports aren't set up on this server yet. A server manager can pick a moderation log channel in " + ui.Command("settings") + " or on the website.")
 	case errors.Is(err, moderation.ErrNotFound):
 		return ui.CreateError("That report doesn't exist anymore.")
 	case errors.Is(err, moderation.ErrNoMessage):

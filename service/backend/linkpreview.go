@@ -146,25 +146,27 @@ func (s *Server) pagePreview(r *http.Request, live bool) linkPreview {
 	defer cancel()
 
 	var ic icons
+	var ids commandIDs
 	if live {
 		ic = s.loadIcons(ctx)
+		ids = s.loadCommandIDs(ctx)
 	}
 	parts := strings.Split(strings.Trim(path.Clean("/"+r.URL.Path), "/"), "/")
 	var preview linkPreview
 	switch {
 	case parts[0] == "":
-		preview = s.homePreview(ic)
+		preview = s.homePreview(ic, ids)
 	case parts[0] == "commands" && len(parts) == 1:
-		preview = s.commandsPreview(ic, r.URL.Query().Get("category"))
+		preview = s.commandsPreview(ic, ids, r.URL.Query().Get("category"))
 	case parts[0] == "status" && len(parts) == 1:
 		preview = s.statusPreview(live, ic)
 	case parts[0] == "privacy" && len(parts) == 1:
 		preview = s.privacyPreview(ic)
 	case parts[0] == "playlists" && len(parts) == 3 && parts[1] == "shared":
-		preview = s.sharedPlaylistPreview(ctx, r, live, ic, parts[2])
+		preview = s.sharedPlaylistPreview(ctx, r, live, ic, ids, parts[2])
 	default:
 		// The pages behind the login (/dev, /guilds and /player) and unknown paths show the home page's preview.
-		preview = s.homePreview(ic)
+		preview = s.homePreview(ic, ids)
 	}
 	if !live {
 		preview.Embed = nil
@@ -192,6 +194,38 @@ func (s *Server) loadIcons(ctx context.Context) icons {
 		slog.ErrorContext(ctx, "failed to get application emojis for a link preview", tint.Err(err))
 	}
 	return ic
+}
+
+// commandIDs are the IDs Discord gave the bot's slash commands by name, which mentions need. Missing ones are written
+// as plain text.
+type commandIDs map[string]snowflake.ID
+
+func (s *Server) loadCommandIDs(ctx context.Context) commandIDs {
+	ids, err := s.commandIDs.Get("", func() (commandIDs, error) {
+		commands, err := s.Rest.GetGlobalCommands(s.ApplicationID, false, rest.WithCtx(ctx))
+		if err != nil {
+			return nil, err
+		}
+		ids := make(commandIDs, len(commands))
+		for _, command := range commands {
+			if command.Type() == discord.ApplicationCommandTypeSlash {
+				ids[command.Name()] = command.ID()
+			}
+		}
+		return ids, nil
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to get command ids for a link preview", tint.Err(err))
+	}
+	return ids
+}
+
+// mention writes a slash command as a mention Discord lets people click to use it, or as /name without its ID.
+func (ids commandIDs) mention(name string) string {
+	if id, ok := ids[name]; ok {
+		return "</" + name + ":" + id.String() + ">"
+	}
+	return "`/" + name + "`"
 }
 
 // text returns the emoji as message markup with a space after it, or nothing.
@@ -307,43 +341,51 @@ var features = [][3]string{
 
 // homePreview leads with the banner and keeps the rest short: a line next to a menu of links, the commands by category
 // behind collapsibles, and the buttons that matter.
-func (s *Server) homePreview(ic icons) linkPreview {
-	return linkPreview{Title: brandName, Description: brandTagline, Embed: s.homeEmbed(ic, botCommands())}
+func (s *Server) homePreview(ic icons, ids commandIDs) linkPreview {
+	return linkPreview{Title: brandName, Description: brandTagline, Embed: s.homeEmbed(ic, ids, botCommands())}
 }
 
 // homeEmbed is the home page's component embed. Without commands, it says what KittyBot does instead.
-func (s *Server) homeEmbed(ic icons, commands []rawCommand) func(level int) (discord.ContainerComponent, bool) {
+func (s *Server) homeEmbed(ic icons, ids commandIDs, commands []rawCommand) func(level int) (discord.ContainerComponent, bool) {
 	site := s.Config.Backend.PublicURL
 	return func(level int) (discord.ContainerComponent, bool) {
-		// Level 1 drops the menu's descriptions, level 2 the commands' too.
-		groups, _ := commandGroups(commands, level >= 2, "")
+		// Level 1 drops the menu's descriptions, level 2 the commands' too, level 3 the Commands button, which the menu
+		// has as well, and level 4 the mentions.
+		mentions := ids
+		if level >= 4 {
+			mentions = nil
+		}
+		groups, _ := commandGroups(commands, mentions, level >= 2, "")
 		if len(groups) == 0 {
 			groups = []discord.CollapsibleItem{collapsibleItem("What KittyBot can do", "Music, a web player, moderation, tags and more", iconLines(ic, features...))}
+		}
+		buttons := []discord.ActionRowSubComponent{
+			linkButton(ic, "Add to Discord", iconAdd, site+"/invite"),
+			linkButton(ic, "Dashboard", iconDashboard, site+"/guilds"),
+		}
+		if level < 3 {
+			buttons = append(buttons, linkButton(ic, "Commands", iconCommands, site+"/commands"))
 		}
 		return container(
 			gallery(site+"/KittyBotBanner.png", "KittyBot, here to manage your Discord"),
 			section(s.moreMenu(ic, level >= 1), "Music, tags, moderation and more. Everything is a slash command, and everything is free."),
 			discord.NewCollapsible(groups...),
-			discord.NewActionRow(
-				linkButton(ic, "Add to Discord", iconAdd, site+"/invite"),
-				linkButton(ic, "Dashboard", iconDashboard, site+"/guilds"),
-				linkButton(ic, "Commands", iconCommands, site+"/commands"),
-			),
-		), level < 2
+			discord.NewActionRow(buttons...),
+		), level < 4
 	}
 }
 
-func (s *Server) commandsPreview(ic icons, category string) linkPreview {
+func (s *Server) commandsPreview(ic icons, ids commandIDs, category string) linkPreview {
 	return linkPreview{
 		Title:       "Commands · KittyBot",
 		Description: "Every KittyBot command, sorted by what it is for: music, tags, moderation, utilities and the bot itself.",
-		Embed:       s.commandsEmbed(ic, botCommands(), category),
+		Embed:       s.commandsEmbed(ic, ids, botCommands(), category),
 	}
 }
 
-// commandGroups puts the commands into one collapsible item per category, with the category open open. short leaves
-// out the descriptions. total is how many commands there are.
-func commandGroups(commands []rawCommand, short bool, open string) (groups []discord.CollapsibleItem, total int) {
+// commandGroups puts the commands into one collapsible item per category, with the category open open. Slash commands
+// are mentions where ids has them. short leaves out the descriptions. total is how many commands there are.
+func commandGroups(commands []rawCommand, ids commandIDs, short bool, open string) (groups []discord.CollapsibleItem, total int) {
 	byName := make(map[string]rawCommand, len(commands))
 	for _, command := range commands {
 		byName[command.Name] = command
@@ -355,18 +397,19 @@ func commandGroups(commands []rawCommand, short bool, open string) (groups []dis
 			if !ok {
 				continue
 			}
+			// Message and user commands can't be mentioned; they are in the Apps menu.
+			label := "`" + name + "`"
 			if command.Type == discord.ApplicationCommandTypeSlash {
-				name = "/" + name
+				label = ids.mention(name)
 			}
 			description := command.Description
 			if description == "" {
 				description = commandinfo.ContextDescriptions[command.Name]
 			}
 			if !short && description != "" {
-				lines = append(lines, fmt.Sprintf("`%s` %s", name, logwebhook.Escape(description)))
-			} else {
-				lines = append(lines, "`"+name+"`")
+				label += " " + logwebhook.Escape(description)
 			}
+			lines = append(lines, label)
 		}
 		if len(lines) == 0 {
 			continue
@@ -383,10 +426,15 @@ func commandGroups(commands []rawCommand, short bool, open string) (groups []dis
 }
 
 // commandsEmbed lists the commands by category, with category open.
-func (s *Server) commandsEmbed(ic icons, commands []rawCommand, category string) func(level int) (discord.ContainerComponent, bool) {
+func (s *Server) commandsEmbed(ic icons, ids commandIDs, commands []rawCommand, category string) func(level int) (discord.ContainerComponent, bool) {
 	pageURL := s.Config.Backend.PublicURL + "/commands"
 	return func(level int) (discord.ContainerComponent, bool) {
-		groups, total := commandGroups(commands, level >= 1, category)
+		// Level 1 drops the descriptions, level 2 the mentions too.
+		mentions := ids
+		if level >= 2 {
+			mentions = nil
+		}
+		groups, total := commandGroups(commands, mentions, level >= 1, category)
 		title := "Commands"
 		if category != "" {
 			title = "Commands · " + logwebhook.Escape(category)
@@ -398,7 +446,7 @@ func (s *Server) commandsEmbed(ic icons, commands []rawCommand, category string)
 			children = append(children, discord.NewCollapsible(groups...))
 		}
 		children = append(children, s.footer(ic, linkButton(ic, "All commands", iconCommands, pageURL))...)
-		return container(children...), level < 1
+		return container(children...), level < 2
 	}
 }
 
@@ -552,7 +600,7 @@ func (s *Server) privacyPreview(ic icons) linkPreview {
 	}
 }
 
-func (s *Server) sharedPlaylistPreview(ctx context.Context, r *http.Request, live bool, ic icons, code string) linkPreview {
+func (s *Server) sharedPlaylistPreview(ctx context.Context, r *http.Request, live bool, ic icons, ids commandIDs, code string) linkPreview {
 	preview := linkPreview{Title: "Shared playlist · KittyBot", Description: "A playlist shared with KittyBot. Play it in your server or save a copy."}
 	if !live {
 		return preview
@@ -563,12 +611,12 @@ func (s *Server) sharedPlaylistPreview(ctx context.Context, r *http.Request, liv
 			slog.ErrorContext(ctx, "failed to load shared playlist for a link preview", tint.Err(err))
 		}
 		// A link that isn't shared (any more) shows the home page's preview.
-		return s.homePreview(ic)
+		return s.homePreview(ic, ids)
 	}
 	songs, err := s.playlistSongs(ctx, playlist.ID)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to load playlist tracks for a link preview", tint.Err(err))
-		return s.homePreview(ic)
+		return s.homePreview(ic, ids)
 	}
 	owner := s.userInfoOf(r.WithContext(ctx), snowflake.ID(playlist.UserID))
 	var length int64

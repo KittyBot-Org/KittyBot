@@ -64,6 +64,8 @@ type Server struct {
 	application *ttlcache.Cache[string, discord.Application]
 	// emojis caches the IDs of the bot's application emojis by name, which link previews show.
 	emojis *ttlcache.Cache[string, icons]
+	// commandIDs caches the IDs of the bot's slash commands by name, which link previews mention.
+	commandIDs *ttlcache.Cache[string, commandIDs]
 	// countedVotes keeps a retried vote webhook from counting twice.
 	countedVotes countedVotes
 }
@@ -149,6 +151,7 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 		status:        ttlcache.New[string, serviceStatus](5 * time.Second),
 		started:       time.Now(),
 		emojis:        ttlcache.New[string, icons](10 * time.Minute),
+		commandIDs:    ttlcache.New[string, commandIDs](10 * time.Minute),
 		application:   ttlcache.New[string, discord.Application](10 * time.Minute),
 	}, nil
 }

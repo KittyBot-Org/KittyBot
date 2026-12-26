@@ -203,6 +203,7 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 			b.uploadCommandsToBotLists(commands)
 		}
 	}
+	b.loadCommandIDs()
 
 	// The messages and buttons use the application emojis, so the bot can't run without them. Every bot looks them up,
 	// and the first one creates those that are missing.
@@ -227,6 +228,29 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 		go b.postStatsToBotLists()
 	}
 	return nil
+}
+
+// loadCommandIDs looks up the IDs Discord gave the commands, so messages can mention them. Without them, the mentions
+// are plain text.
+func (b *Bot) loadCommandIDs() {
+	var commands []discord.ApplicationCommand
+	if len(b.Config.Bot.GuildIDs) == 0 {
+		global, err := b.Discord.Rest.GetGlobalCommands(b.Discord.ApplicationID, false)
+		if err != nil {
+			slog.Error("failed to get the commands for mentions", tint.Err(err))
+			return
+		}
+		commands = global
+	}
+	for _, guildID := range b.Config.Bot.GuildIDs {
+		guild, err := b.Discord.Rest.GetGuildCommands(b.Discord.ApplicationID, guildID, false)
+		if err != nil {
+			slog.Error("failed to get the guild's commands for mentions", tint.Err(err), slog.String("guild_id", guildID.String()))
+			continue
+		}
+		commands = append(commands, guild...)
+	}
+	ui.SetCommandIDs(commands)
 }
 
 // name tells this bot from others that handle other shards.

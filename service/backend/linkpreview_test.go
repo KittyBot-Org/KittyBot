@@ -41,6 +41,17 @@ func allIcons() icons {
 	return ic
 }
 
+// allCommandIDs has an ID of the longest kind for every slash command, which makes the embeds as big as they get.
+func allCommandIDs() commandIDs {
+	ids := commandIDs{}
+	for i, command := range botCommands() {
+		if command.Type == discord.ApplicationCommandTypeSlash {
+			ids[command.Name] = snowflake.ID(1460000000000000000 + uint64(i))
+		}
+	}
+	return ids
+}
+
 // checkEmbed fails when build fits no level, or what fits breaks one of Discord's rules for component embeds.
 func checkEmbed(t *testing.T, name string, build func(level int) (discord.ContainerComponent, bool)) {
 	t.Helper()
@@ -109,15 +120,15 @@ func testCommands() []rawCommand {
 func TestStaticEmbedsFit(t *testing.T) {
 	s := previewServer()
 	for _, ic := range []icons{nil, allIcons()} {
-		checkEmbed(t, "home", s.homeEmbed(ic, testCommands()))
-		checkEmbed(t, "home without commands", s.homeEmbed(ic, nil))
+		checkEmbed(t, "home", s.homeEmbed(ic, allCommandIDs(), testCommands()))
+		checkEmbed(t, "home without commands", s.homeEmbed(ic, nil, nil))
 		checkEmbed(t, "privacy", s.privacyPreview(ic).Embed)
 	}
 }
 
 func TestHomeEmbedShowsCommandGroups(t *testing.T) {
 	s := previewServer()
-	first, _ := s.homeEmbed(allIcons(), testCommands())(0)
+	first, _ := s.homeEmbed(allIcons(), allCommandIDs(), testCommands())(0)
 	if _, ok := first.Components[0].(discord.MediaGalleryComponent); !ok {
 		t.Error("the home page doesn't lead with the banner")
 	}
@@ -125,7 +136,7 @@ func TestHomeEmbedShowsCommandGroups(t *testing.T) {
 	if len(groups) != len(commandinfo.Categories) || groups[0].Label != commandinfo.Categories[0].Name {
 		t.Errorf("home page has %d command groups, want one per category", len(groups))
 	}
-	fallback, _ := s.homeEmbed(nil, nil)(0)
+	fallback, _ := s.homeEmbed(nil, nil, nil)(0)
 	if items := fallback.Components[2].(discord.CollapsibleComponent).Items; len(items) != 1 {
 		t.Errorf("without commands, the home page has %d items", len(items))
 	}
@@ -134,9 +145,9 @@ func TestHomeEmbedShowsCommandGroups(t *testing.T) {
 func TestCommandsEmbedFits(t *testing.T) {
 	s := previewServer()
 	commands := testCommands()
-	checkEmbed(t, "commands", s.commandsEmbed(allIcons(), commands, "music"))
-	checkEmbed(t, "no commands", s.commandsEmbed(allIcons(), nil, ""))
-	first, _ := s.commandsEmbed(nil, commands, "music")(0)
+	checkEmbed(t, "commands", s.commandsEmbed(allIcons(), allCommandIDs(), commands, "music"))
+	checkEmbed(t, "no commands", s.commandsEmbed(allIcons(), allCommandIDs(), nil, ""))
+	first, _ := s.commandsEmbed(nil, nil, commands, "music")(0)
 	if !first.Components[1].(discord.CollapsibleComponent).Items[0].Expanded {
 		t.Error("the asked category isn't open")
 	}
@@ -261,6 +272,8 @@ func TestPagesWithoutPreviewShowTheHomePages(t *testing.T) {
 	s := previewServer()
 	s.emojis = ttlcache.New[string, icons](time.Minute)
 	_, _ = s.emojis.Get("", func() (icons, error) { return allIcons(), nil })
+	s.commandIDs = ttlcache.New[string, commandIDs](time.Minute)
+	_, _ = s.commandIDs.Get("", func() (commandIDs, error) { return allCommandIDs(), nil })
 	for _, path := range []string{"/dev", "/guilds", "/guilds/1/settings", "/player", "/player/1", "/nope", "/playlists/nope"} {
 		r := httptest.NewRequest("GET", path, nil)
 		preview := s.pagePreview(r, true)
@@ -271,6 +284,26 @@ func TestPagesWithoutPreviewShowTheHomePages(t *testing.T) {
 		embed, _ := preview.Embed(0)
 		if _, ok := embed.Components[0].(discord.MediaGalleryComponent); !ok {
 			t.Errorf("%s doesn't show the home page's banner", path)
+		}
+	}
+}
+
+func TestCommandMentions(t *testing.T) {
+	ids := commandIDs{"play": 1460000000000000000}
+	commands := []rawCommand{
+		{Name: "play", Type: discord.ApplicationCommandTypeSlash, Description: "Plays a song"},
+		{Name: "lyrics", Type: discord.ApplicationCommandTypeSlash, Description: "Shows lyrics"},
+		{Name: "Report message", Type: discord.ApplicationCommandTypeMessage},
+	}
+	groups, _ := commandGroups(commands, ids, false, "")
+	var texts []string
+	for _, group := range groups {
+		texts = append(texts, group.Components[0].(discord.TextDisplayComponent).Content)
+	}
+	got := strings.Join(texts, "\n")
+	for _, want := range []string{"</play:1460000000000000000> Plays a song", "`/lyrics` Shows lyrics", "`Report message` Reports a message"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("command groups miss %q:\n%s", want, got)
 		}
 	}
 }

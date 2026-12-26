@@ -459,7 +459,7 @@ func (c *commands) OnPlayerDJMode(data discord.SlashCommandInteractionData, e *h
 		return e.CreateMessage(ui.CreateErr("Failed to load settings", err))
 	}
 	if settings.DjRoleID <= 0 {
-		return e.CreateMessage(ui.CreateError("This server has no DJ role. Set one with `/settings` first"))
+		return e.CreateMessage(ui.CreateError("This server has no DJ role. Set one with " + ui.Command("settings") + " first"))
 	}
 	roleIDs, permissions := memberOf(e.Member())
 	isDJ, err := c.MemberIsDJ(e.Ctx, *e.GuildID(), roleIDs, permissions)
