@@ -50,7 +50,7 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: "en" },
       meta: [
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { name: "description", content: "KittyBot is a free Discord bot with music, tags, moderation and more." },
+        { name: "description", content: "KittyBot: music, tags and moderation for your Discord server. Free and open source." },
         { name: "theme-color", content: "#5c5fea" },
         // The Open Graph tags and Discord's component embed differ by page, so the backend writes them into each page.
       ],

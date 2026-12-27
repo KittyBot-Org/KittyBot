@@ -20,9 +20,10 @@ func previewServer() *Server {
 	return &Server{Config: Config{
 		Backend: BackendConfig{PublicURL: "https://kittybot.de"},
 		Links: LinksConfig{
-			SupportInvite: "https://discord.gg/kitty",
-			VoteURLs:      []string{"https://top.gg/bot/1/vote", "https://discordbotlist.com/bots/kittybot/upvote"},
-			SourceURL:     "https://github.com/kittybot-org/kittybot",
+			// As long as the real links, which count toward Discord's limit.
+			SupportInvite: "https://discord.gg/kittybot",
+			VoteURLs:      []string{"https://top.gg/bot/587697058602025011/vote", "https://discordbotlist.com/bots/587697058602025011/upvote"},
+			SourceURL:     "https://github.com/KittyBot-Org/KittyBot",
 		},
 	}}
 }
@@ -305,5 +306,13 @@ func TestCommandMentions(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("command groups miss %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestHomeEmbedKeepsMentions(t *testing.T) {
+	s := previewServer()
+	data := string(fitEmbed(s.homeEmbed(allIcons(), allCommandIDs(), botCommands())))
+	if !strings.Contains(data, `\u003c/play:`) {
+		t.Errorf("the home page's embed lost its command mentions:\n%s", data)
 	}
 }

@@ -35,7 +35,7 @@ const widgets = computed(() => config.value?.votes?.filter((vote) => vote.widget
       <KittyLogo alt="KittyBot" class="size-56 sm:size-72" />
       <div class="flex flex-col items-center gap-4 text-center lg:items-start lg:text-left">
         <h1 class="font-display text-5xl text-primary sm:text-7xl">KittyBot</h1>
-        <p class="text-xl text-muted sm:text-2xl">Here to manage your Discord</p>
+        <p class="text-xl text-muted sm:text-2xl">Music, tags and moderation for your server</p>
         <div class="flex flex-wrap justify-center gap-3">
           <UButton to="/invite" external target="_blank" size="xl" icon="i-simple-icons-discord" label="Add to Discord" />
           <UButton to="/guilds" size="xl" color="neutral" variant="subtle" icon="i-lucide-layout-dashboard" label="Dashboard" />

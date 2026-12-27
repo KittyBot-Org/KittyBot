@@ -9,7 +9,7 @@
 
 # KittyBot
 
-A cute Discord bot for music, tags and moderation, with a website to control it all.
+Music, tags and moderation for your Discord server, with a website to control it all.
 
 - **Music**: play from YouTube, Spotify, SoundCloud, Apple Music, Deezer and more; queue, history, liked songs and
   playlists you can share by link or with a server.

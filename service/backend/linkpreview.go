@@ -39,7 +39,7 @@ const (
 	previewTimeout = 4 * time.Second
 	brandColor     = 0x5c5fea
 	brandName      = "KittyBot"
-	brandTagline   = "A free Discord bot with music, tags, moderation and more."
+	brandTagline   = "Music, tags and moderation for your Discord server. Free and open source."
 )
 
 // previewBots are parts of the user agents of the services that fetch links for previews. Only they get previews with
@@ -295,14 +295,19 @@ func (s *Server) footer(ic icons, primary discord.ButtonComponent) []discord.Con
 }
 
 // moreMenu links to everything else on the website, and to supporting KittyBot. short leaves out the descriptions.
-func (s *Server) moreMenu(ic icons, short bool) discord.OverflowMenuComponent {
+// compact leaves out the web player, which needs a login, and the privacy page, which every page links to.
+func (s *Server) moreMenu(ic icons, short bool, compact bool) discord.OverflowMenuComponent {
 	site := s.Config.Backend.PublicURL
 	pages := discord.OverflowMenuGroup{Label: "Website", Components: []discord.MenuActionItemComponent{
 		menuLink(ic, "Commands", "Every command and what it does", iconCommands, site+"/commands"),
-		menuLink(ic, "Web player", "Control the music from your browser", iconHeadphones, site+"/player"),
-		menuLink(ic, "Status", "How the bot, shards and nodes are doing", iconStatus, site+"/status"),
-		menuLink(ic, "Privacy", "What KittyBot stores and why", iconLock, site+"/privacy"),
 	}}
+	if !compact {
+		pages.Components = append(pages.Components, menuLink(ic, "Web player", "Control the music from your browser", iconHeadphones, site+"/player"))
+	}
+	pages.Components = append(pages.Components, menuLink(ic, "Status", "How the bot, shards and nodes are doing", iconStatus, site+"/status"))
+	if !compact {
+		pages.Components = append(pages.Components, menuLink(ic, "Privacy", "What KittyBot stores and why", iconLock, site+"/privacy"))
+	}
 	groups := []discord.OverflowMenuGroup{pages}
 	var community []discord.MenuActionItemComponent
 	if s.Config.Links.SupportInvite != "" {
@@ -350,9 +355,9 @@ func (s *Server) homeEmbed(ic icons, ids commandIDs, commands []rawCommand) func
 	site := s.Config.Backend.PublicURL
 	return func(level int) (discord.ContainerComponent, bool) {
 		// Level 1 drops the menu's descriptions, level 2 the commands' too, level 3 the Commands button, which the menu
-		// has as well, and level 4 the mentions.
+		// has as well, level 4 the web player and privacy page from the menu, and level 5 the mentions.
 		mentions := ids
-		if level >= 4 {
+		if level >= 5 {
 			mentions = nil
 		}
 		groups, _ := commandGroups(commands, mentions, level >= 2, "")
@@ -367,11 +372,11 @@ func (s *Server) homeEmbed(ic icons, ids commandIDs, commands []rawCommand) func
 			buttons = append(buttons, linkButton(ic, "Commands", iconCommands, site+"/commands"))
 		}
 		return container(
-			gallery(site+"/KittyBotBanner.gif", "KittyBot, here to manage your Discord"),
-			section(s.moreMenu(ic, level >= 1), "Music, tags, moderation and more. Everything is a slash command, and everything is free."),
+			gallery(site+"/KittyBotBanner.gif", "KittyBot: music, tags and moderation for your server"),
+			section(s.moreMenu(ic, level >= 1, level >= 4), "Everything is a slash command, and everything is free."),
 			discord.NewCollapsible(groups...),
 			discord.NewActionRow(buttons...),
-		), level < 4
+		), level < 5
 	}
 }
 
