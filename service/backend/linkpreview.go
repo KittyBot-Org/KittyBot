@@ -367,7 +367,7 @@ func (s *Server) homeEmbed(ic icons, ids commandIDs, commands []rawCommand) func
 			buttons = append(buttons, linkButton(ic, "Commands", iconCommands, site+"/commands"))
 		}
 		return container(
-			gallery(site+"/KittyBotBanner.png", "KittyBot, here to manage your Discord"),
+			gallery(site+"/KittyBotBanner.gif", "KittyBot, here to manage your Discord"),
 			section(s.moreMenu(ic, level >= 1), "Music, tags, moderation and more. Everything is a slash command, and everything is free."),
 			discord.NewCollapsible(groups...),
 			discord.NewActionRow(buttons...),
