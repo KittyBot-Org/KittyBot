@@ -335,6 +335,10 @@ func (s *Server) moreMenu(ic icons, short bool, compact bool) discord.OverflowMe
 	return discord.NewOverflowMenu(groups...)
 }
 
+// musicPitch is the line next to the home page's menu. The banner says what KittyBot is for; this says what its music
+// does.
+const musicPitch = "Play songs from Spotify, YouTube, SoundCloud and more. Follow along with synced lyrics, skip sponsor segments, and control it all from the web player."
+
 var features = [][3]string{
 	{iconMusic, "Music", "YouTube, Spotify, SoundCloud and more, with playlists"},
 	{iconHeadphones, "Web player", "search, queue, skip and seek from your browser"},
@@ -373,7 +377,7 @@ func (s *Server) homeEmbed(ic icons, ids commandIDs, commands []rawCommand) func
 		}
 		return container(
 			gallery(site+"/KittyBotBanner.gif", "KittyBot: music, tags and moderation for your server"),
-			section(s.moreMenu(ic, level >= 1, level >= 4), "Everything is a slash command, and everything is free."),
+			section(s.moreMenu(ic, level >= 1, level >= 4), musicPitch),
 			discord.NewCollapsible(groups...),
 			discord.NewActionRow(buttons...),
 		), level < 5
@@ -445,7 +449,7 @@ func (s *Server) commandsEmbed(ic icons, ids commandIDs, commands []rawCommand, 
 			title = "Commands · " + logwebhook.Escape(category)
 		}
 		children := []discord.ContainerSubComponent{
-			s.header(ic, iconCommands, title, fmt.Sprintf("**%d** commands in **%d** categories. Every one is a slash command, and everything is free.", total, len(groups))),
+			s.header(ic, iconCommands, title, fmt.Sprintf("**%d** commands in **%d** categories.", total, len(groups))),
 		}
 		if len(groups) > 0 {
 			children = append(children, discord.NewCollapsible(groups...))
