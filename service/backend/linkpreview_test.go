@@ -196,8 +196,8 @@ func TestEmbedUsesOwnEmojis(t *testing.T) {
 	s := previewServer()
 	data := string(fitEmbed(s.privacyPreview(allIcons()).Embed))
 	for _, want := range []string{
-		`"emoji":{"id":"1450000000000000000","name":"kb_i_add"}`,
-		`\u003c:kb_i_music:`,
+		`"emoji":{"id":"1450000000000000000","name":"add"}`,
+		`\u003c:music:`,
 	} {
 		if !strings.Contains(data, want) {
 			t.Errorf("embed misses %s:\n%s", want, data)

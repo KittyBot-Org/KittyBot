@@ -44,14 +44,16 @@ func TestSongStatus(t *testing.T) {
 		}
 	}
 	// Discord may replace an emoji with its name.
-	if !isOwnStatus(":kb_i_play: Song") {
+	if !isOwnStatus(":play: Song") {
 		t.Error("the bot doesn't know its status without the emoji")
 	}
-	// Older versions set this one while the song was about to play.
-	if !isOwnStatus("⏳ Song") {
-		t.Error("the bot doesn't know the status older versions set")
+	// Older versions set these.
+	for _, old := range []string{"⏳ Song", "<:kb_i_music:1> Song", ":kb_i_music: Song"} {
+		if !isOwnStatus(old) {
+			t.Errorf("the bot doesn't know the status %q older versions set", old)
+		}
 	}
-	if isOwnStatus("movie night") || isOwnStatus("<:party:1> movie night") {
+	if isOwnStatus("movie night") || isOwnStatus("<:party:1> movie night") || isOwnStatus("<:music:1> movie night") {
 		t.Error("a person's status counts as the bot's")
 	}
 }

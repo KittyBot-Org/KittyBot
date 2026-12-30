@@ -17,59 +17,56 @@ import (
 var emojiFiles embed.FS
 
 // Names of the application emojis in emojis/, which SyncEmojis uploads.
-// They are solid KittyBot brand color, for message text and secondary buttons.
+// They are solid KittyBot brand color, for message text and secondary buttons. Only IconKitty is the logo in its own colors.
 const (
-	// emojiPrefix marks the application emojis SyncEmojis manages. Any of them without an embedded file are deleted.
-	emojiPrefix = "kb_"
-
-	IconPrevious  = "kb_i_previous"
-	IconPlay      = "kb_i_play"
-	IconMusic     = "kb_i_music"
-	IconPause     = "kb_i_pause"
-	IconStop      = "kb_i_stop"
-	IconAdd       = "kb_i_add"
-	IconNext      = "kb_i_next"
-	IconSeek      = "kb_i_seek"
-	IconVolume    = "kb_i_volume"
-	IconFilter    = "kb_i_filter"
-	IconRepeat    = "kb_i_repeat"
-	IconRepeatOne = "kb_i_repeat_one"
-	IconShuffle   = "kb_i_shuffle"
-	IconClear     = "kb_i_clear"
-	IconLike      = "kb_i_like"
-	IconUnlike    = "kb_i_unlike"
-	IconBell      = "kb_i_bell"
-	IconKnob      = "kb_i_knob"
-	IconHourglass = "kb_i_hourglass"
-	IconLive      = "kb_i_live"
-	IconKitty     = "kb_i_kitty"
-	IconList      = "kb_i_list"
-	IconMoon      = "kb_i_moon"
-	IconPalm      = "kb_i_palm"
-	IconCloud     = "kb_i_cloud"
-	IconMic       = "kb_i_mic"
-	IconBoom      = "kb_i_boom"
+	IconPrevious  = "previous"
+	IconPlay      = "play"
+	IconMusic     = "music"
+	IconPause     = "pause"
+	IconStop      = "stop"
+	IconAdd       = "add"
+	IconNext      = "next"
+	IconSeek      = "seek"
+	IconVolume    = "volume"
+	IconFilter    = "filter"
+	IconRepeat    = "repeat"
+	IconRepeatOne = "repeat_one"
+	IconShuffle   = "shuffle"
+	IconClear     = "clear"
+	IconLike      = "like"
+	IconUnlike    = "unlike"
+	IconBell      = "bell"
+	IconKnob      = "knob"
+	IconHourglass = "hourglass"
+	IconLive      = "live"
+	IconKitty     = "kitty"
+	IconList      = "list"
+	IconMoon      = "moon"
+	IconPalm      = "palm"
+	IconCloud     = "cloud"
+	IconMic       = "mic"
+	IconBoom      = "boom"
 
 	// The website's link previews use these, by name (see service/backend/linkpreview.go).
-	IconDashboard  = "kb_i_dashboard"
-	IconCommands   = "kb_i_commands"
-	IconHeadphones = "kb_i_headphones"
-	IconStatus     = "kb_i_status"
-	IconLock       = "kb_i_lock"
-	IconChat       = "kb_i_chat"
-	IconCode       = "kb_i_code"
-	IconShield     = "kb_i_shield"
-	IconTag        = "kb_i_tag"
-	IconDoor       = "kb_i_door"
-	IconSparkle    = "kb_i_sparkle"
-	IconOnline     = "kb_i_online"
-	IconOffline    = "kb_i_offline"
-	IconWarning    = "kb_i_warning"
-	IconUser       = "kb_i_user"
-	IconHome       = "kb_i_home"
-	IconBlock      = "kb_i_block"
-	IconSettings   = "kb_i_settings"
-	IconPlaylist   = "kb_i_playlist"
+	IconDashboard  = "dashboard"
+	IconCommands   = "commands"
+	IconHeadphones = "headphones"
+	IconStatus     = "status"
+	IconLock       = "lock"
+	IconChat       = "chat"
+	IconCode       = "code"
+	IconShield     = "shield"
+	IconTag        = "tag"
+	IconDoor       = "door"
+	IconSparkle    = "sparkle"
+	IconOnline     = "online"
+	IconOffline    = "offline"
+	IconWarning    = "warning"
+	IconUser       = "user"
+	IconHome       = "home"
+	IconBlock      = "block"
+	IconSettings   = "settings"
+	IconPlaylist   = "playlist"
 )
 
 // Icon returns the application emoji with the given name as message markup.
@@ -79,9 +76,28 @@ func Icon(name string) string {
 }
 
 // StartsWithIcon is whether the text starts with one of the application emojis, also when Discord only left its name.
+// An emoji of a server with the same name has another ID and doesn't count.
 func StartsWithIcon(text string) bool {
-	return strings.HasPrefix(strings.TrimPrefix(text, "<"), ":"+emojiPrefix)
+	for name := range emojiFileNames {
+		if strings.HasPrefix(text, Icon(name)) || strings.HasPrefix(text, ":"+name+":") {
+			return true
+		}
+	}
+	return false
 }
+
+// emojiFileNames are the files in emojis/ by the name of their emoji.
+var emojiFileNames = func() map[string]string {
+	files, err := emojiFiles.ReadDir("emojis")
+	if err != nil {
+		panic(err)
+	}
+	names := make(map[string]string, len(files))
+	for _, file := range files {
+		names[strings.TrimSuffix(file.Name(), path.Ext(file.Name()))] = file.Name()
+	}
+	return names
+}()
 
 var (
 	emojisMu sync.RWMutex
@@ -96,7 +112,8 @@ func Emoji(name string) discord.ComponentEmoji {
 	return discord.ComponentEmoji{ID: emojis[name], Name: name}
 }
 
-// SyncEmojis uploads the embedded emojis the application doesn't have yet and remembers all their IDs.
+// SyncEmojis uploads the embedded emojis the application doesn't have yet and remembers all their IDs. Only the bot manages
+// the application's emojis, so it deletes all others.
 func SyncEmojis(client rest.Applications, applicationID snowflake.ID) error {
 	existing, err := client.GetApplicationEmojis(applicationID)
 	if err != nil {
@@ -107,18 +124,9 @@ func SyncEmojis(client rest.Applications, applicationID snowflake.ID) error {
 		ids[emoji.Name] = emoji.ID
 	}
 
-	files, err := emojiFiles.ReadDir("emojis")
-	if err != nil {
-		return err
-	}
-	embedded := make(map[string]struct{}, len(files))
-	for _, file := range files {
-		embedded[strings.TrimSuffix(file.Name(), path.Ext(file.Name()))] = struct{}{}
-	}
-
-	// Remove our emojis that were dropped or renamed, so they don't count against the application's emoji limit.
+	// Remove emojis that were dropped or renamed, so they don't count against the application's emoji limit.
 	for name, id := range ids {
-		if _, ok := embedded[name]; ok || !strings.HasPrefix(name, emojiPrefix) {
+		if _, ok := emojiFileNames[name]; ok {
 			continue
 		}
 		if err = client.DeleteApplicationEmoji(applicationID, id); err != nil {
@@ -128,12 +136,11 @@ func SyncEmojis(client rest.Applications, applicationID snowflake.ID) error {
 		delete(ids, name)
 	}
 
-	for _, file := range files {
-		name := strings.TrimSuffix(file.Name(), path.Ext(file.Name()))
+	for name, file := range emojiFileNames {
 		if _, ok := ids[name]; ok {
 			continue
 		}
-		data, err := emojiFiles.ReadFile("emojis/" + file.Name())
+		data, err := emojiFiles.ReadFile("emojis/" + file)
 		if err != nil {
 			return err
 		}

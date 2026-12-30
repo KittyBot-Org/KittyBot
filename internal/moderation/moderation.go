@@ -413,14 +413,14 @@ func (m *Moderation) render(ctx context.Context, report dbsqlc.Report, actions [
 	} else {
 		var options []discord.StringSelectMenuOption
 		if report.MessageID != 0 {
-			options = append(options, discord.NewStringSelectMenuOption("Delete message", string(ActionDeleteMessage)).WithEmoji(m.emoji(ctx, "kb_i_clear", "🗑️")))
+			options = append(options, discord.NewStringSelectMenuOption("Delete message", string(ActionDeleteMessage)).WithEmoji(m.emoji(ctx, "clear", "🗑️")))
 		}
 		options = append(options,
-			discord.NewStringSelectMenuOption("Timeout member", string(ActionTimeout)).WithEmoji(m.emoji(ctx, "kb_i_hourglass", "⏳")),
-			discord.NewStringSelectMenuOption("Kick member", string(ActionKick)).WithEmoji(m.emoji(ctx, "kb_i_door", "👢")),
-			discord.NewStringSelectMenuOption("Ban member", string(ActionBan)).WithEmoji(m.emoji(ctx, "kb_i_block", "🔨")),
-			discord.NewStringSelectMenuOption("Show their reports", "show-reports").WithEmoji(m.emoji(ctx, "kb_i_list", "📜")),
-			discord.NewStringSelectMenuOption("Delete report", "delete-report").WithEmoji(m.emoji(ctx, "kb_i_offline", "✖️")),
+			discord.NewStringSelectMenuOption("Timeout member", string(ActionTimeout)).WithEmoji(m.emoji(ctx, "hourglass", "⏳")),
+			discord.NewStringSelectMenuOption("Kick member", string(ActionKick)).WithEmoji(m.emoji(ctx, "door", "👢")),
+			discord.NewStringSelectMenuOption("Ban member", string(ActionBan)).WithEmoji(m.emoji(ctx, "block", "🔨")),
+			discord.NewStringSelectMenuOption("Show their reports", "show-reports").WithEmoji(m.emoji(ctx, "list", "📜")),
+			discord.NewStringSelectMenuOption("Delete report", "delete-report").WithEmoji(m.emoji(ctx, "offline", "✖️")),
 		)
 		body = append(body, discord.NewActionRow(discord.NewStringSelectMenu(fmt.Sprintf("/reports/%d/action", id), "Take an action", options...)))
 		if link := m.link(report); link != "" {

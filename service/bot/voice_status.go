@@ -20,8 +20,11 @@ import (
 
 // The bot shows the playing song as the status of its voice channel, if the guild has that on. Every status it sets starts
 // with one of the application's emojis, which tells it from one a person set. Those stay as they are. Older versions
-// started the status of a song that is about to play with oldStatusWaiting.
-const oldStatusWaiting = "⏳"
+// started the status of a song that is about to play with oldStatusWaiting, and had oldEmojiPrefix in the emojis' names.
+const (
+	oldStatusWaiting = "⏳"
+	oldEmojiPrefix   = "kb_i_"
+)
 
 const (
 	// voiceStatusDelay collects the changes of one action, like skipping several songs, into one status.
@@ -96,7 +99,7 @@ func (s *voiceStatuses) refuse(channelID snowflake.ID) {
 
 // isOwnStatus is whether the bot set the status.
 func isOwnStatus(status string) bool {
-	return strings.HasPrefix(status, oldStatusWaiting) || ui.StartsWithIcon(status)
+	return ui.StartsWithIcon(status) || strings.HasPrefix(status, oldStatusWaiting) || strings.HasPrefix(strings.TrimPrefix(status, "<"), ":"+oldEmojiPrefix)
 }
 
 // songStatus is the status for a song.

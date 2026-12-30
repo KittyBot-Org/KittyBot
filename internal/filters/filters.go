@@ -39,13 +39,13 @@ const (
 
 // Presets are the presets the editors offer.
 var Presets = []Preset{
-	{ID: "bass", Name: "Bass boost", Emoji: "🔊", Icon: "kb_i_volume", Filters: lavalink.Filters{Equalizer: Bass(2)}},
-	{ID: "strong-bass", Name: "Strong bass", Emoji: "💥", Icon: "kb_i_boom", Filters: lavalink.Filters{Equalizer: Bass(MaxBass)}},
-	{ID: "nightcore", Name: "Nightcore", Emoji: "🌙", Icon: "kb_i_moon", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 1.2, Pitch: 1.2, Rate: 1}}},
-	{ID: "vaporwave", Name: "Vaporwave", Emoji: "🌴", Icon: "kb_i_palm", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 0.85, Pitch: 0.8, Rate: 1}}},
-	{ID: "8d", Name: "8D audio", Emoji: "🎧", Icon: "kb_i_headphones", Filters: lavalink.Filters{Rotation: defaultRotation()}},
-	{ID: "karaoke", Name: "Karaoke", Emoji: "🎤", Icon: "kb_i_mic", Filters: lavalink.Filters{Karaoke: defaultKaraoke()}},
-	{ID: "soft", Name: "Soft", Emoji: "☁️", Icon: "kb_i_cloud", Filters: lavalink.Filters{LowPass: defaultLowPass()}},
+	{ID: "bass", Name: "Bass boost", Emoji: "🔊", Icon: "volume", Filters: lavalink.Filters{Equalizer: Bass(2)}},
+	{ID: "strong-bass", Name: "Strong bass", Emoji: "💥", Icon: "boom", Filters: lavalink.Filters{Equalizer: Bass(MaxBass)}},
+	{ID: "nightcore", Name: "Nightcore", Emoji: "🌙", Icon: "moon", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 1.2, Pitch: 1.2, Rate: 1}}},
+	{ID: "vaporwave", Name: "Vaporwave", Emoji: "🌴", Icon: "palm", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 0.85, Pitch: 0.8, Rate: 1}}},
+	{ID: "8d", Name: "8D audio", Emoji: "🎧", Icon: "headphones", Filters: lavalink.Filters{Rotation: defaultRotation()}},
+	{ID: "karaoke", Name: "Karaoke", Emoji: "🎤", Icon: "mic", Filters: lavalink.Filters{Karaoke: defaultKaraoke()}},
+	{ID: "soft", Name: "Soft", Emoji: "☁️", Icon: "cloud", Filters: lavalink.Filters{LowPass: defaultLowPass()}},
 }
 
 func defaultKaraoke() *lavalink.Karaoke {
