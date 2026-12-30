@@ -65,7 +65,7 @@ func (n NowPlaying) String() string {
 
 	length := FormatDuration(n.Track.Info.Length)
 	if n.Track.Info.IsStream {
-		length = "🔴 LIVE"
+		length = Icon(IconLive) + " LIVE"
 	}
 	footer := []string{length}
 	if name, ok := sourceNames[n.Track.Info.SourceName]; ok {

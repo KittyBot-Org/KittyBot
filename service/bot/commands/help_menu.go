@@ -32,16 +32,16 @@ func (c *commands) helpView() []discord.LayoutComponent {
 			names[j] = commandName(name)
 			lines = append(lines, helpLines(name)...)
 		}
-		items[i] = discord.NewCollapsibleItem(category.Emoji+" "+category.Name, discord.NewTextDisplay(strings.Join(lines, "\n"))).
+		items[i] = discord.NewCollapsibleItem(category.Name, discord.NewTextDisplay(strings.Join(lines, "\n"))).
 			WithDescription(ui.Trim(strings.Join(names, " "), 100))
 	}
 
 	components := []discord.ContainerSubComponent{
-		discord.NewTextDisplay("## KittyBot commands\nOpen a category to see what each command does."),
+		discord.NewTextDisplay("## " + ui.Icon(ui.IconKitty) + " KittyBot commands\nOpen a category to see what each command does."),
 		discord.NewCollapsible(items...),
 	}
 	if website := strings.TrimRight(c.Config.Links.WebsiteURL, "/"); website != "" {
-		components = append(components, discord.NewActionRow(discord.NewLinkButton("All commands on the website", website+"/commands")))
+		components = append(components, discord.NewActionRow(discord.NewLinkButton("All commands on the website", website+"/commands").WithEmoji(ui.Emoji(ui.IconCommands))))
 	}
 	return []discord.LayoutComponent{ui.Container(ui.PrimaryColor, components...)}
 }

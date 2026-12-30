@@ -40,6 +40,15 @@ const (
 	IconUnlike    = "kb_i_unlike"
 	IconBell      = "kb_i_bell"
 	IconKnob      = "kb_i_knob"
+	IconHourglass = "kb_i_hourglass"
+	IconLive      = "kb_i_live"
+	IconKitty     = "kb_i_kitty"
+	IconList      = "kb_i_list"
+	IconMoon      = "kb_i_moon"
+	IconPalm      = "kb_i_palm"
+	IconCloud     = "kb_i_cloud"
+	IconMic       = "kb_i_mic"
+	IconBoom      = "kb_i_boom"
 
 	// The website's link previews use these, by name (see service/backend/linkpreview.go).
 	IconDashboard  = "kb_i_dashboard"

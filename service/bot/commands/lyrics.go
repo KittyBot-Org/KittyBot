@@ -159,12 +159,12 @@ func (c *commands) lyricsMessage(guildID *snowflake.ID, track lavalink.Track, ly
 func liveLyricsText(lines []botwire.LyricsLine, current int) string {
 	var text []string
 	if current < 0 {
-		text = append(text, "### ♪")
+		text = append(text, "### "+ui.Icon(ui.IconMusic))
 	}
 	for i := max(current-liveLinesBefore, 0); i < len(lines) && i <= current+liveLinesAfter; i++ {
 		line := strings.TrimSpace(lines[i].Line)
 		if line == "" {
-			line = "♪"
+			line = ui.Icon(ui.IconMusic)
 		}
 		switch {
 		case i < current:

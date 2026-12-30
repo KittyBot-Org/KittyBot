@@ -95,6 +95,19 @@ type Moderation struct {
 	DB   *db.DB
 	// WebsiteURL links a report's log message to the guild's moderation page, if set.
 	WebsiteURL string
+	// Emoji looks up the bot's application emoji with the given name, see service/bot/ui/emojis.go. Without it, or
+	// when it doesn't know the emoji, the actions show a standard emoji instead.
+	Emoji func(ctx context.Context, name string) (discord.ComponentEmoji, bool)
+}
+
+// emoji returns the application emoji with the given name, or fallback.
+func (m *Moderation) emoji(ctx context.Context, name string, fallback string) discord.ComponentEmoji {
+	if m.Emoji != nil {
+		if emoji, ok := m.Emoji(ctx, name); ok {
+			return emoji
+		}
+	}
+	return discord.ComponentEmoji{Name: fallback}
 }
 
 // NewReport is a report to file.
@@ -400,14 +413,14 @@ func (m *Moderation) render(ctx context.Context, report dbsqlc.Report, actions [
 	} else {
 		var options []discord.StringSelectMenuOption
 		if report.MessageID != 0 {
-			options = append(options, discord.NewStringSelectMenuOption("Delete message", string(ActionDeleteMessage)).WithEmoji(discord.ComponentEmoji{Name: "🗑️"}))
+			options = append(options, discord.NewStringSelectMenuOption("Delete message", string(ActionDeleteMessage)).WithEmoji(m.emoji(ctx, "kb_i_clear", "🗑️")))
 		}
 		options = append(options,
-			discord.NewStringSelectMenuOption("Timeout member", string(ActionTimeout)).WithEmoji(discord.ComponentEmoji{Name: "⏳"}),
-			discord.NewStringSelectMenuOption("Kick member", string(ActionKick)).WithEmoji(discord.ComponentEmoji{Name: "👢"}),
-			discord.NewStringSelectMenuOption("Ban member", string(ActionBan)).WithEmoji(discord.ComponentEmoji{Name: "🔨"}),
-			discord.NewStringSelectMenuOption("Show their reports", "show-reports").WithEmoji(discord.ComponentEmoji{Name: "📜"}),
-			discord.NewStringSelectMenuOption("Delete report", "delete-report").WithEmoji(discord.ComponentEmoji{Name: "✖️"}),
+			discord.NewStringSelectMenuOption("Timeout member", string(ActionTimeout)).WithEmoji(m.emoji(ctx, "kb_i_hourglass", "⏳")),
+			discord.NewStringSelectMenuOption("Kick member", string(ActionKick)).WithEmoji(m.emoji(ctx, "kb_i_door", "👢")),
+			discord.NewStringSelectMenuOption("Ban member", string(ActionBan)).WithEmoji(m.emoji(ctx, "kb_i_block", "🔨")),
+			discord.NewStringSelectMenuOption("Show their reports", "show-reports").WithEmoji(m.emoji(ctx, "kb_i_list", "📜")),
+			discord.NewStringSelectMenuOption("Delete report", "delete-report").WithEmoji(m.emoji(ctx, "kb_i_offline", "✖️")),
 		)
 		body = append(body, discord.NewActionRow(discord.NewStringSelectMenu(fmt.Sprintf("/reports/%d/action", id), "Take an action", options...)))
 		if link := m.link(report); link != "" {

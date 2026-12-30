@@ -15,9 +15,11 @@ import (
 
 // Preset is a ready set of filters. It replaces all the others.
 type Preset struct {
-	ID      string           `json:"id"`
-	Name    string           `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Emoji is what the website shows. Icon names the bot's application emoji for it, see service/bot/ui/emojis.go.
 	Emoji   string           `json:"emoji"`
+	Icon    string           `json:"-"`
 	Filters lavalink.Filters `json:"filters"`
 }
 
@@ -37,13 +39,13 @@ const (
 
 // Presets are the presets the editors offer.
 var Presets = []Preset{
-	{ID: "bass", Name: "Bass boost", Emoji: "🔊", Filters: lavalink.Filters{Equalizer: Bass(2)}},
-	{ID: "strong-bass", Name: "Strong bass", Emoji: "💥", Filters: lavalink.Filters{Equalizer: Bass(MaxBass)}},
-	{ID: "nightcore", Name: "Nightcore", Emoji: "🌙", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 1.2, Pitch: 1.2, Rate: 1}}},
-	{ID: "vaporwave", Name: "Vaporwave", Emoji: "🌴", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 0.85, Pitch: 0.8, Rate: 1}}},
-	{ID: "8d", Name: "8D audio", Emoji: "🎧", Filters: lavalink.Filters{Rotation: defaultRotation()}},
-	{ID: "karaoke", Name: "Karaoke", Emoji: "🎤", Filters: lavalink.Filters{Karaoke: defaultKaraoke()}},
-	{ID: "soft", Name: "Soft", Emoji: "☁️", Filters: lavalink.Filters{LowPass: defaultLowPass()}},
+	{ID: "bass", Name: "Bass boost", Emoji: "🔊", Icon: "kb_i_volume", Filters: lavalink.Filters{Equalizer: Bass(2)}},
+	{ID: "strong-bass", Name: "Strong bass", Emoji: "💥", Icon: "kb_i_boom", Filters: lavalink.Filters{Equalizer: Bass(MaxBass)}},
+	{ID: "nightcore", Name: "Nightcore", Emoji: "🌙", Icon: "kb_i_moon", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 1.2, Pitch: 1.2, Rate: 1}}},
+	{ID: "vaporwave", Name: "Vaporwave", Emoji: "🌴", Icon: "kb_i_palm", Filters: lavalink.Filters{Timescale: &lavalink.Timescale{Speed: 0.85, Pitch: 0.8, Rate: 1}}},
+	{ID: "8d", Name: "8D audio", Emoji: "🎧", Icon: "kb_i_headphones", Filters: lavalink.Filters{Rotation: defaultRotation()}},
+	{ID: "karaoke", Name: "Karaoke", Emoji: "🎤", Icon: "kb_i_mic", Filters: lavalink.Filters{Karaoke: defaultKaraoke()}},
+	{ID: "soft", Name: "Soft", Emoji: "☁️", Icon: "kb_i_cloud", Filters: lavalink.Filters{LowPass: defaultLowPass()}},
 }
 
 func defaultKaraoke() *lavalink.Karaoke {

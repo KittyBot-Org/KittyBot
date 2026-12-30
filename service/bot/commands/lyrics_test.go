@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kittybot-org/kittybot/internal/botwire"
+	"github.com/kittybot-org/kittybot/service/bot/ui"
 )
 
 func TestLyricsText(t *testing.T) {
@@ -46,14 +47,15 @@ func TestLiveLyricsText(t *testing.T) {
 	for _, line := range []string{"one", "two", "", "four", "five", "six", "seven", "eight"} {
 		lines = append(lines, botwire.LyricsLine{Line: line})
 	}
+	note := ui.Icon(ui.IconMusic)
 	tests := []struct {
 		current int
 		want    string
 	}{
 		// Before the first line a note stands in for it.
-		{-1, "### ♪\none\ntwo\n♪\nfour"},
-		{0, "### one\ntwo\n♪\nfour\nfive"},
-		{3, "-# two\n-# ♪\n### four\nfive\nsix\nseven\neight"},
+		{-1, "### " + note + "\none\ntwo\n" + note + "\nfour"},
+		{0, "### one\ntwo\n" + note + "\nfour\nfive"},
+		{3, "-# two\n-# " + note + "\n### four\nfive\nsix\nseven\neight"},
 		{7, "-# six\n-# seven\n### eight"},
 	}
 	for _, tt := range tests {

@@ -108,6 +108,10 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		Rest:       d.Rest,
 		DB:         database,
 		WebsiteURL: cfg.Links.WebsiteURL,
+		Emoji: func(_ context.Context, name string) (discord.ComponentEmoji, bool) {
+			emoji := ui.Emoji(name)
+			return emoji, emoji.ID != 0
+		},
 	}
 	return b, nil
 }

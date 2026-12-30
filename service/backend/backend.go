@@ -126,7 +126,7 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Server{
+	s := &Server{
 		Config:        cfg,
 		Version:       version,
 		Commit:        commit,
@@ -153,7 +153,15 @@ func New(cfg Config, version string, commit string) (*Server, error) {
 		emojis:        ttlcache.New[string, icons](10 * time.Minute),
 		commandIDs:    ttlcache.New[string, commandIDs](10 * time.Minute),
 		application:   ttlcache.New[string, discord.Application](10 * time.Minute),
-	}, nil
+	}
+	s.Moderation.Emoji = func(ctx context.Context, name string) (discord.ComponentEmoji, bool) {
+		emoji := s.loadIcons(ctx).emoji(name)
+		if emoji == nil {
+			return discord.ComponentEmoji{}, false
+		}
+		return *emoji, true
+	}
+	return s, nil
 }
 
 func (s *Server) Start() error {

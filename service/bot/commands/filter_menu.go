@@ -129,7 +129,7 @@ func filterEditor(current lavalink.Filters, saved []db.FilterPreset, webPlayer s
 	options := make([]discord.StringSelectMenuOption, len(filters.Presets))
 	for i, p := range filters.Presets {
 		options[i] = discord.NewStringSelectMenuOption(p.Name, filters.PresetEdit(p)).
-			WithEmoji(discord.ComponentEmoji{Name: p.Emoji}).
+			WithEmoji(ui.Emoji(p.Icon)).
 			WithDefault(preset != nil && preset.ID == p.ID)
 	}
 

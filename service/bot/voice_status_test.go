@@ -19,7 +19,7 @@ import (
 )
 
 func TestSongStatus(t *testing.T) {
-	playing, paused := ui.Icon(ui.IconMusic), ui.Icon(ui.IconPause)
+	playing, paused, waiting := ui.Icon(ui.IconMusic), ui.Icon(ui.IconPause), ui.Icon(ui.IconHourglass)
 	song := &lavalink.Track{Info: lavalink.TrackInfo{Title: "One More Time", Author: "Daft Punk"}}
 	video := &lavalink.Track{Info: lavalink.TrackInfo{Title: "Daft Punk - One More Time", Author: "Daft Punk"}}
 	tests := []struct {
@@ -30,7 +30,7 @@ func TestSongStatus(t *testing.T) {
 	}{
 		{"playing", song, false, false, playing + " One More Time · Daft Punk"},
 		{"paused", song, true, false, paused + " One More Time · Daft Punk"},
-		{"waiting", song, true, true, "⏳ One More Time · Daft Punk"},
+		{"waiting", song, true, true, waiting + " One More Time · Daft Punk"},
 		{"artist in the title", video, false, false, playing + " Daft Punk - One More Time"},
 		{"nothing", nil, false, false, ""},
 	}
@@ -46,6 +46,10 @@ func TestSongStatus(t *testing.T) {
 	// Discord may replace an emoji with its name.
 	if !isOwnStatus(":kb_i_play: Song") {
 		t.Error("the bot doesn't know its status without the emoji")
+	}
+	// Older versions set this one while the song was about to play.
+	if !isOwnStatus("⏳ Song") {
+		t.Error("the bot doesn't know the status older versions set")
 	}
 	if isOwnStatus("movie night") || isOwnStatus("<:party:1> movie night") {
 		t.Error("a person's status counts as the bot's")
